@@ -16,6 +16,7 @@ const makeTx = ({inputs, outputs}) => {
     inputs: inputs.map(input => ({
       id: input.id,
       script: '',
+      sequence: 0,
       vout: input.vout,
       witness: input.witness,
     })),

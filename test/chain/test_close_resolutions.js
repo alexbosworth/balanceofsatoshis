@@ -12,7 +12,12 @@ const secondLevelTxId = Buffer.alloc(32, 4).toString('hex');
 
 // The commitment pays out an HTLC, a balance and an anchor output
 const closeTx = transactionFromComponents({
-  inputs: [{id: Buffer.alloc(32).toString('hex'), script: '', vout: 0}],
+  inputs: [{
+    id: Buffer.alloc(32).toString('hex'),
+    script: '',
+    sequence: 0,
+    vout: 0,
+  }],
   locktime: 0,
   outputs: [
     {script: `0020${'03'.repeat(32)}`, tokens: 5000},

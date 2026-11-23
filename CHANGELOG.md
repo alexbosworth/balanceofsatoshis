@@ -1,5 +1,11 @@
 # Versions
 
+## 26.2.1
+
+- Remove terminal control characters from what is shown in output and questions
+- `telegram`: Cancel invoices when their messages are deleted, moved or edited
+- `telegram`: Only warn the connected user about edits of past messages
+
 ## 26.2.0
 
 - Add support for LND 0.21.7, LND 0.21.8 and LND 0.20.8

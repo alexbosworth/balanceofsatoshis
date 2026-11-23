@@ -14,10 +14,13 @@ const processOrder = require('./process_order');
 const sendOrder = require('./send_order');
 const sendInfo = require('./send_info');
 const {featureBit} = require('./lsps1_protocol');
+const {maxPeerOrders} = require('./constants');
+const {maxPendingOrders} = require('./constants');
 const {typeForMessaging} = require('./lsps1_protocol');
 const {versionJsonRpc} = require('./lsps1_protocol');
 
 const addAction = 0;
+const countOf = (arr, n) => arr.filter(element => element === n).length;
 const decodeMessage = n => JSON.parse(Buffer.from(n, 'hex').toString());
 const defaultConnectivityTimeoutMs = 1000 * 60 * 15;
 const isMap = n => n instanceof Map;
@@ -99,6 +102,7 @@ module.exports = (args, cbk) => {
 
       // Serve LSPS1 open requests
       run: ['broadcastFeature', 'getId', ({getId}, cbk) => {
+        const pending = [];
         const subGraph = subscribeToGraph({lnd: args.lnd});
         const subMessages = subscribeToPeerMessages({lnd: args.lnd});
         let timeout;
@@ -144,6 +148,21 @@ module.exports = (args, cbk) => {
 
           switch (message.method) {
           case methodCreateOrder:
+            // Orders over a limit get no reply: a reply would be more work
+            // for requests that are limited to keep the work bounded
+
+            // Exit early when the orders that are not finished are at a limit
+            if (pending.length >= maxPendingOrders) {
+              return;
+            }
+
+            // Exit early when the peer has too many unfinished orders
+            if (countOf(pending, received.public_key) >= maxPeerOrders) {
+              return;
+            }
+
+            pending.push(received.public_key);
+
             try {
               return await processOrder({
                 base_fee: args.base_fee,
@@ -159,6 +178,9 @@ module.exports = (args, cbk) => {
               });
             } catch (err) {
               return args.logger.error({err});
+            } finally {
+              // The order is finished, so the peer can make another order
+              pending.splice(pending.indexOf(received.public_key), [1].length);
             }
 
           case methodGetInfo:

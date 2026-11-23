@@ -16,7 +16,7 @@ const fundingScript = `0020${'01'.repeat(32)}`;
 const makeTx = ({id, outputs}) => {
   return transactionFromComponents({
     outputs,
-    inputs: [{id, script: '', vout: 0}],
+    inputs: [{id, script: '', sequence: 0, vout: 0}],
     locktime: 0,
     version: 2,
   }).transaction;

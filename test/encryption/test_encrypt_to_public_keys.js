@@ -7,22 +7,41 @@ const {encryptToPublicKeys} = require('./../../encryption');
 const makeSpawn = args => {
   return () => {
     return {
+      on: (event, cbk) => {
+        if (!!args.is_failing_start && event === 'error') {
+          return cbk('err');
+        }
+
+        if (!args.is_failing_start && !args.is_error && event === 'close') {
+          return cbk(args.code, args.signal);
+        }
+
+        return;
+      },
+      removeAllListeners: () => {},
       stdout: {on: (event, cbk) => {
         if (!!args.is_error && event === 'error') {
           return cbk('err');
         }
 
-        if (!args.is_error && event === 'data') {
+        if (!args.is_error && !args.is_no_data && event === 'data') {
           return cbk(Buffer.from('cipher'));
-        }
-
-        if (!args.is_error && event === 'end') {
-          return cbk();
         }
 
         return;
       }},
-      stdin: {end: () => {}, setEncoding: () => {}, write: () => {}},
+      stdin: {
+        end: () => {},
+        on: (event, cbk) => {
+          if (!!args.is_failing_write && event === 'error') {
+            return cbk('err');
+          }
+
+          return;
+        },
+        setEncoding: () => {},
+        write: () => {},
+      },
     };
   };
 };
@@ -52,6 +71,34 @@ const tests = [
     args: {plain: 'plain', spawn: makeSpawn({is_error: true}), to: ['to']},
     description: 'Encryption error passed back',
     error: [503, 'EncryptingErr', {err: 'err'}],
+  },
+  {
+    args: {
+      plain: 'plain',
+      spawn: makeSpawn({is_failing_start: true}),
+      to: ['to'],
+    },
+    description: 'A failure to start encrypting is passed back',
+    error: [503, 'EncryptingErr', {err: 'err'}],
+  },
+  {
+    args: {plain: 'plain', spawn: makeSpawn({code: 2}), to: ['to']},
+    description: 'An encryption that exits with a failure code is an error',
+    error: [503, 'EncryptingExitedWithFailure', {code: 2, signal: undefined}],
+  },
+  {
+    args: {
+      plain: 'plain',
+      spawn: makeSpawn({is_failing_write: true}),
+      to: ['to'],
+    },
+    description: 'A failure to write what to encrypt is an error',
+    error: [503, 'FailedToWritePlainTextToEncrypt', {err: 'err'}],
+  },
+  {
+    args: {plain: 'plain', spawn: makeSpawn({is_no_data: true}), to: ['to']},
+    description: 'An encryption that has no output is an error',
+    error: [503, 'ExpectedEncryptedOutputFromEncrypting'],
   },
   {
     args: {plain: 'plain', spawn: makeSpawn({}), to: ['to']},

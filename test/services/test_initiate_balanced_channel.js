@@ -32,7 +32,7 @@ const makeArgs = overrides => {
       }
 
       return cbk({
-        capacity: 384,
+        capacity: 1000,
         fund: transactionFromComponents({
           inputs: [{
             id: bufferAsHex(Buffer.alloc(32)),
@@ -51,7 +51,7 @@ const makeArgs = overrides => {
       });
     },
     attempts: 0,
-    funding_tokens: 382,
+    funding_tokens: 690, // (1000 + 190 * 2) / 2, including fees
     lnd: {
       default: {
         addInvoice: ({}, cbk) => cbk(null, {
@@ -366,7 +366,7 @@ const tests = [
   },
   {
     args: makeArgs({
-      funding_tokens: 1142, // (384 + 190 * 10) / 2, including fees
+      funding_tokens: 1450, // (1000 + 190 * 10) / 2, including fees
       rate: '10',
     }),
     description: 'String fee rates preserve the negotiated value',

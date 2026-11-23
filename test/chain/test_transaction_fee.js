@@ -9,7 +9,7 @@ const method = require('./../../chain/transaction_fee');
 const makeTx = ({inputs, outputs}) => {
   return transactionFromComponents({
     outputs,
-    inputs: inputs.map(({id, vout}) => ({id, vout, script: ''})),
+    inputs: inputs.map(({id, vout}) => ({id, vout, script: '', sequence: 0})),
     locktime: 0,
     version: 2,
   }).transaction;

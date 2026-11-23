@@ -6,6 +6,7 @@ const asyncify = require('async/asyncify');
 const {returnResult} = require('asyncjs-util');
 
 const algorithm = 'aes-256-gcm';
+const authTagLength = 16;
 const bufAsHex = n => n.toString('hex');
 const derivation = 'scrypt';
 const digest = 'sha512';
@@ -74,8 +75,13 @@ module.exports = ({encrypted, iv, salt, secret, settings, tag}, cbk) => {
           return cbk([400, 'ExpectedKnownKeyLengthToDecryptWithSecret']);
         }
 
-        if (!tag) {
+        if (!Buffer.isBuffer(tag)) {
           return cbk([400, 'ExpectedAuthTagToDecryptWithSecret']);
+        }
+
+        // A shorter auth tag would be easier to forge
+        if (tag.length !== authTagLength) {
+          return cbk([400, 'ExpectedFullLengthAuthTagToDecryptWithSecret']);
         }
 
         return cbk();
@@ -96,7 +102,7 @@ module.exports = ({encrypted, iv, salt, secret, settings, tag}, cbk) => {
 
       // Decrypt data with the derived key
       decrypt: ['key', asyncify(({key}) => {
-        const decipher = createDecipheriv(settings.algorithm, key, iv);
+        const decipher = createDecipheriv(algorithm, key, iv, {authTagLength});
 
         decipher.setAuthTag(tag);
 

@@ -1,5 +1,7 @@
+**/*~
 .env
 .git
 *.gz
 node_modules
 npm-debug.log
+.nyc_output

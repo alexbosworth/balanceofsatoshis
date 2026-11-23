@@ -46,18 +46,48 @@ module.exports = ({plain, spawn, to}, cbk) => {
           .map(n => (['--recipient', n]));
 
         const encrypt = spawn('gpg', ['-ea'].concat(flatten(recipients)));
+        const writeErrors = [];
 
         encrypt.stdin.setEncoding('utf-8');
 
-        encrypt.stdout.on('data', data => datas.push(data));
+        // Stop listening when failing so that there is only a single result
+        const failed = err => {
+          encrypt.removeAllListeners();
 
-        encrypt.stdout.on('end', () => {
+          return cbk([503, 'EncryptingErr', {err}]);
+        };
+
+        encrypt.on('error', failed);
+
+        // A failed write can come after gpg closes, so it is not a result
+        encrypt.stdin.on('error', err => writeErrors.push(err));
+
+        encrypt.stdout.on('data', data => datas.push(data));
+        encrypt.stdout.on('error', failed);
+
+        // The output is complete and the result is known when gpg closes
+        encrypt.on('close', (code, signal) => {
+          // Exit early when gpg did not finish encrypting
+          if (!!code || !!signal) {
+            return cbk([503, 'EncryptingExitedWithFailure', {code, signal}]);
+          }
+
+          const [err] = writeErrors;
+
+          // Exit early when gpg did not get everything it was sent
+          if (!!err) {
+            return cbk([503, 'FailedToWritePlainTextToEncrypt', {err}]);
+          }
+
+          // Exit early when there is no encrypted output
+          if (!datas.length) {
+            return cbk([503, 'ExpectedEncryptedOutputFromEncrypting']);
+          }
+
           return cbk(null, {
             cipher: Buffer.concat(datas).toString('utf8').trim(),
           });
         });
-
-        encrypt.stdout.on('error', err => cbk([503, 'EncryptingErr', {err}]));
 
         encrypt.stdin.write(`${plain}\n`);
 

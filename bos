@@ -20,6 +20,7 @@ const paidServices = importLazy('paid-services');
 const prog = require('@alexbosworth/caporal');
 
 const commandConstants = require('./commands/constants');
+const printableLogger = require('./commands/printable_logger');
 
 const {accountingCategories} = commandConstants;
 const balances = importLazy('./balances');
@@ -61,6 +62,9 @@ const months = [...Array(12).keys()].map(n => ++n);
 const {REPEATABLE} = prog;
 const {STRING} = prog;
 const yearMatch = /^\d{4}$/;
+
+// Control characters in what is logged could change what is shown
+prog.logger(printableLogger({logger: prog.logger()}).logger);
 
 prog
   .version(version)
@@ -1329,6 +1333,7 @@ prog
   // Offer channel open attempts
   .command('offer-channel-open', 'Offer peers channel open attempts for a fee')
   .help('Requires peer to use get-inbound-channel or other LSPS1 client')
+  .help('Orders get no reply past 10 unfinished per peer or 1000 in total')
   .option('--added-base-fee <n>', 'Fixed surcharge on all orders', INT, 75000)
   .option('--capacity-fee-rate <ppm>', 'Fee per year for capacity', INT, 10000)
   .option('--max-capacity <tokens>', 'Maximum channel capacity', INT, 1e8)
@@ -2064,6 +2069,7 @@ prog
   .help('--out-filter vars: CAPACITY/HEIGHTS/INBOUND_LIQUIDITY')
   .help('--out-filter vars: OUTBOUND_LIQUIDITY/PENDING_PAYMENTS')
   .help('--out-filter vars: INBOUND_BASE_FEE/INBOUND_FEE_RATE')
+  .help('--max-deposit is not applied to the --recovery of a swap')
   .option('--address <out_address>', 'Out chain address to send funds out to')
   .option('--amount <amount>', 'Amount to increase inbound', STRING, '500*k')
   .option('--api-key <api_key>', 'Pre-paid API key to use')

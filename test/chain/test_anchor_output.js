@@ -40,6 +40,7 @@ const makeTx = ({outputs, witness}) => {
     inputs: [{
       id: Buffer.alloc(32).toString('hex'),
       script: '',
+      sequence: 0,
       vout: 0,
       witness: witness || fundingWitness,
     }],

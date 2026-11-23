@@ -178,8 +178,13 @@ module.exports = (args, cbk) => {
 
         // Catch message editing
         args.bot.use(async (ctx, next) => {
+          // Exit early when there is no connected user to warn about edits
+          if (!connectedId) {
+            return next();
+          }
+
           try {
-            await handleEditedMessage({ctx});
+            await handleEditedMessage({ctx, id: connectedId});
           } catch (err) {
             args.logger.error({err});
           }
@@ -356,6 +361,16 @@ module.exports = (args, cbk) => {
 
         // Handle command to pay a payment request
         args.bot.command('pay', async ctx => {
+          // Exit early when the command is not a message, like a channel post
+          if (!ctx.message) {
+            return;
+          }
+
+          // Exit early when the command is not from the connected user
+          if (!connectedId || ctx.message.from.id !== connectedId) {
+            return;
+          }
+
           const budget = paymentsLimit;
 
           if (!budget) {

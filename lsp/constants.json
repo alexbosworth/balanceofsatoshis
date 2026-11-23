@@ -3,5 +3,7 @@
   "defaultChannelActiveConfs": 6,
   "defaultFundingConfirmedBlocks": 6,
   "defaultLifetimeBlocks": 13000,
-  "defaultLifetimeDays": 90
+  "defaultLifetimeDays": 90,
+  "maxPeerOrders": 10,
+  "maxPendingOrders": 1000
 }

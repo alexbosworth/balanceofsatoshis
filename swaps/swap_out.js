@@ -70,6 +70,7 @@ const httpMatch = /^https?:\/\//;
 const {isArray} = Array;
 const isLimit = n => Number.isSafeInteger(n) && n > 0;
 const isPayUpdate = update => !!externalPayUpdates.find(n => !!update[n]);
+const noDepositLimit = Number.MAX_SAFE_INTEGER;
 const ppm = (fee, tokens) => Math.ceil(fee * 1e6 / tokens);
 const {round} = Math;
 const sumOf = tokens => tokens.reduce((sum, n) => sum + n, Number());
@@ -1123,6 +1124,9 @@ module.exports = (args, cbk) => {
           return cbk(null, {
             is_external_funding: recover.is_external_funding,
             is_loop_service: recover.is_loop_service,
+            // The deposit was agreed to when the swap began, so no limit
+            // is applied: a limit here could only stop the funds recovery
+            max_deposit: noDepositLimit,
             max_fee_deposit: recover.max_deposit_fee,
             min_confirmations: recover.min_confirmations,
             recovery: recover.recovery,
@@ -1135,6 +1139,7 @@ module.exports = (args, cbk) => {
         return cbk(null, {
           is_external_funding: true,
           is_loop_service: true,
+          max_deposit: args.max_deposit || maxDepositTokens,
           max_fee_deposit: maxExecutionFeeTokens,
           min_confirmations: args.confs,
           recovery: startSwap.recovery,
@@ -1240,6 +1245,7 @@ module.exports = (args, cbk) => {
           is_external_funding: swap.is_external_funding,
           is_loop_service: swap.is_loop_service,
           lnd: args.lnd,
+          max_deposit: swap.max_deposit,
           max_fee_deposit: swap.max_fee_deposit,
           max_fee_funding: args.max_fee,
           min_confirmations: swap.min_confirmations,

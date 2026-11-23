@@ -13,7 +13,7 @@ const height = 100;
 
 const makeTx = ({id, tokens}) => {
   return transactionFromComponents({
-    inputs: [{id, script: '', vout: 0}],
+    inputs: [{id, script: '', sequence: 0, vout: 0}],
     locktime: 0,
     outputs: [{tokens, script: `0014${'02'.repeat(20)}`}],
     version: 2,

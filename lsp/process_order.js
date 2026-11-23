@@ -1,6 +1,8 @@
 const {randomBytes} = require('crypto');
 
 const asyncAuto = require('async/auto');
+const asyncReflect = require('async/reflect');
+const {cancelHodlInvoice} = require('ln-service');
 const {createHodlInvoice} = require('ln-service');
 const {getChainFeeRate} = require('ln-service');
 const {getNodeAlias} = require('ln-sync');
@@ -29,12 +31,14 @@ const describeBlocks = blocks => `${(blocks / 144).toFixed(2)} days`;
 const encodeMessage = n => Buffer.from(n, 'utf8').toString('hex');
 const expiryDate = ms => new Date(Date.now() + ms).toISOString();
 const {floor} = Math;
+const isCount = n => /^[1-9]\d{0,15}$/.test(n) && typeof n !== 'object';
 const isNumber = n => !!n && !isNaN(n);
 const makeOrderId = () => randomBytes(16).toString('hex');
 const maxMessageIdLength = 100;
 const niceAlias = n => `${(n.alias || n.id).trim()} ${n.id}`;
 const notNegative = n => Math.max(0, n);
 const orderExpiryMs = 1000 * 60 * 60;
+const orderRetentionMs = 1000 * 60 * 60 * 2;
 const {parse} = JSON;
 const {stringify} = JSON;
 const sumOf = arr => arr.reduce((sum, n) => sum + n, 0);
@@ -137,7 +141,7 @@ module.exports = (args, cbk) => {
           });
         }
 
-        if (!isNumber(message.params.lsp_balance_sat)) {
+        if (!isCount(message.params.lsp_balance_sat)) {
           return cbk(null, {
             error: makeErrorMessage({
               code: codeInvalidParameters,
@@ -165,7 +169,7 @@ module.exports = (args, cbk) => {
           });
         }
 
-        if (!isNumber(message.params.funding_confirms_within_blocks)) {
+        if (!isCount(message.params.funding_confirms_within_blocks)) {
           return cbk(null, {
             error: makeErrorMessage({
               code: codeInvalidParameters,
@@ -179,7 +183,7 @@ module.exports = (args, cbk) => {
           });
         }
 
-        if (!isNumber(message.params.channel_expiry_blocks)) {
+        if (!isCount(message.params.channel_expiry_blocks)) {
           return cbk(null, {
             error: makeErrorMessage({
               code: codeInvalidParameters,
@@ -392,6 +396,7 @@ module.exports = (args, cbk) => {
 
       // Wait for the invoice to be paid
       waitForPayment: [
+        'delivered',
         'makeInvoice',
         'message',
         ({makeInvoice, message}, cbk) =>
@@ -440,10 +445,14 @@ module.exports = (args, cbk) => {
       }],
 
       // Send order message
-      makeOrder: ['makeInvoice', 'message', ({makeInvoice, message}, cbk) => {
+      makeOrder: [
+        'makeInvoice',
+        'message',
+        asyncReflect(({makeInvoice, message}, cbk) =>
+      {
         // Exit early when there was an error
         if (!makeInvoice) {
-          return;
+          return cbk();
         }
 
         const confTarget = message.params.funding_confirms_within_blocks;
@@ -487,12 +496,58 @@ module.exports = (args, cbk) => {
           type: typeForMessaging,
         },
         cbk);
+      })],
+
+      // Cancel the order when the client could not be told about it
+      cancelUndelivered: [
+        'makeInvoice',
+        'makeOrder',
+        'message',
+        ({makeInvoice, makeOrder, message}, cbk) =>
+      {
+        // Exit early when the order was sent or when there is no order
+        if (!makeOrder.error) {
+          return cbk();
+        }
+
+        args.orders.delete(message.order);
+
+        return cancelHodlInvoice({id: makeInvoice.id, lnd: args.lnd}, cbk);
+      }],
+
+      // The order must be known to the client before waiting on a payment
+      delivered: ['cancelUndelivered', 'makeOrder', ({makeOrder}, cbk) => {
+        return cbk(makeOrder.error);
+      }],
+
+      // Stop keeping the order when it is too old to be of use to the client
+      expireOrder: [
+        'delivered',
+        'makeInvoice',
+        'message',
+        ({makeInvoice, message}, cbk) =>
+      {
+        // Exit early when there is no order being kept
+        if (!makeInvoice) {
+          return cbk();
+        }
+
+        setTimeout(() => {
+          return args.orders.delete(message.order);
+        },
+        orderRetentionMs).unref();
+
+        return cbk();
       }],
 
       // Calculate open chain fees
-      getOpenFeeRate: ['getMessage', 'waitForPayment', ({getMessage}, cbk) => {
-        // Exit early when there are no message params to process
-        if (!getMessage.params) {
+      getOpenFeeRate: [
+        'getMessage',
+        'waitForPayment',
+        ({getMessage, waitForPayment}, cbk) =>
+      {
+        // Exit early when there is no paid order to open a channel for
+        if (!waitForPayment) {
           return cbk();
         }
 

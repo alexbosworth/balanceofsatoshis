@@ -14,9 +14,9 @@ const walletTxId = Buffer.alloc(32, 4).toString('hex');
 // A second level tx spending two HTLCs, paired by index, and a fee input
 const secondLevelTx = transactionFromComponents({
   inputs: [
-    {id: commitTxId, script: '', vout: 3},
-    {id: commitTxId, script: '', vout: 2},
-    {id: walletTxId, script: '', vout: 0},
+    {id: commitTxId, script: '', sequence: 0, vout: 3},
+    {id: commitTxId, script: '', sequence: 0, vout: 2},
+    {id: walletTxId, script: '', sequence: 0, vout: 0},
   ],
   locktime: 0,
   outputs: [

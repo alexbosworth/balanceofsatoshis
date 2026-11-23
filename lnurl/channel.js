@@ -208,7 +208,7 @@ module.exports = (args, cbk) => {
         'getIdentity',
         'getTerms',
         'ok',
-        ({channel, getTerms, ok}, cbk) =>
+        ({getIdentity, getTerms, ok}, cbk) =>
       {
         // Exit early when user wants to proceed with the channel request
         if (!!ok) {
