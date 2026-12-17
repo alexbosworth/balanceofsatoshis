@@ -10,7 +10,9 @@ const moment = require('moment');
 const {returnResult} = require('asyncjs-util');
 
 const {chartAliasForPeer} = require('./../display');
+const feeRateRows = require('./fee_rate_rows');
 const feesForSegment = require('./fees_for_segment');
+const forwardsByRate = require('./forwards_by_rate');
 const {getFiatRates} = require('./../balances');
 const {getIcons} = require('./../display');
 const {sortBy} = require('./../arrays');
@@ -29,6 +31,7 @@ const hoursPerDay = 24;
 const isAmbiguous = n => n[1] === 'AmbiguousAliasSpecified';
 const {isArray} = Array;
 const isDate = n => /^\d{4}(-(0[1-9]|1[0-2]))?(-(0[1-9]|[12][0-9]|3[01]))?$/.test(n);
+const {isInteger} = Number;
 const {keys} = Object;
 const minChartDays = 4;
 const maxChartDays = 90;
@@ -52,6 +55,7 @@ const uniq = arr => Array.from(new Set(arr));
       [writeFile]: <Write File Contents Function> (path, contents, cbk) => {}
     }
     [in]: <In Node Public Key or Alias String>
+    [is_by_rate]: <Return Rows of Payments Grouped By Fee Rate Paid Bool>
     [is_fiat]: <Value Fees in Fiat Bool>
     [is_most_fees_table]: <Is Most Fees Table Bool>
     [is_most_forwarded_table]: <Is Most Forwarded Bool>
@@ -67,6 +71,8 @@ const uniq = arr => Array.from(new Set(arr));
   {
     data: [<Paid Fee Tokens or Fiat Amount Number>]
     description: <Chart Description String>
+    [rows]: [[<Table Cell String>]]
+    [rows_summary]: [[<Fee Rate Totals Table Cell String>]]
     title: <Chart Title String>
   }
 */
@@ -83,6 +89,14 @@ module.exports = (args, cbk) => {
           return cbk([400, 'ExpectedEitherNetworkOrPeersNotBoth']);
         }
 
+        if (!!args.is_by_rate && !!args.is_most_fees_table) {
+          return cbk([400, 'ExpectedEitherRateRowsOrFeesTableForFeesPaid']);
+        }
+
+        if (!!args.is_by_rate && !!args.is_most_forwarded_table) {
+          return cbk([400, 'ExpectedEitherRateRowsOrForwardedTableForPaid']);
+        }
+
         if (!!args.is_fiat && !!args.is_most_fees_table) {
           return cbk([400, 'ExpectedChartNotFeesTableForFiatFeesPaid']);
         }
@@ -93,6 +107,11 @@ module.exports = (args, cbk) => {
 
         if (!isArray(args.lnds) || !args.lnds.length) {
           return cbk([400, 'ExpectedLndToGetRoutingFeesPaid']);
+        }
+
+        // A days option that is given more than once is not a number
+        if (args.days !== undefined && !isInteger(args.days)) {
+          return cbk([400, 'ExpectedSingleDaysCountToGetRoutingFeesPaid']);
         }
 
         // Exit early when there is no end date and no start date
@@ -568,6 +587,43 @@ module.exports = (args, cbk) => {
         }));
       }],
 
+      // Rows of the payments grouped by the fee rate that they paid
+      byRate: [
+        'forwards',
+        'getRates',
+        'valued',
+        ({forwards, getRates, valued}, cbk) =>
+      {
+        // Exit early when not grouping the payments by fee rate
+        if (!args.is_by_rate) {
+          return cbk(null, {});
+        }
+
+        // The rate of a payment is its fee over the amount that it delivered
+        const rated = forwardsByRate({
+          forwards: forwards.map((payment, i) => {
+            const sent = BigInt(payment.mtokens) - BigInt(payment.fee_mtokens);
+
+            const {cents} = !!getRates ? getRates.rates[i] : {};
+
+            // The amounts are only shown in fiat when valued in fiat
+            return {
+              fee: valued[i].fee,
+              fee_mtokens: payment.fee_mtokens,
+              mtokens: sent.toString(),
+              tokens: !!getRates ? fiatOfMtokens(cents, sent) : Number(),
+            };
+          }),
+        });
+
+        return cbk(null, feeRateRows({
+          fiat: !!getRates ? getRates.fiat : undefined,
+          groups: rated.groups,
+          is_paid: true,
+          median_rate: rated.median_rate,
+        }));
+      }],
+
       // Total paid for display
       total: [
         'forwards',
@@ -666,12 +722,31 @@ module.exports = (args, cbk) => {
 
       // Fees paid
       data: [
+        'byRate',
         'description',
         'rows',
         'sum',
         'title',
-        ({description, rows, sum, title}, cbk) =>
+        ({byRate, description, rows, sum, title}, cbk) =>
       {
+        // Exit early when returning a table of the fee rates paid
+        if (!!args.is_by_rate) {
+          const [heading] = byRate.rows;
+
+          // A title row names the peers when there is a restriction involved
+          const named = heading.map((n, i) => !i ? title : String());
+
+          const isNamed = !!args.in || !!args.out;
+
+          return cbk(null, {
+            description,
+            title,
+            data: sum.fees,
+            rows: !isNamed ? byRate.rows : [named].concat(byRate.rows),
+            rows_summary: byRate.summary,
+          });
+        }
+
         const isRows = args.is_most_fees_table || args.is_most_forwarded_table;
 
         // Add a title row when there is a restriction involved

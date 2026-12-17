@@ -4,7 +4,6 @@ const test = require('node:test');
 const asyncRetry = require('async/retry');
 const {closeChannel} = require('ln-service');
 const {getClosedChannels} = require('ln-service');
-const {setupChannel} = require('ln-docker-daemons');
 const {spawnLightningCluster} = require('ln-docker-daemons');
 
 const {getChannelCloses} = require('./../../chain');
@@ -16,13 +15,14 @@ const times = 1000;
 
 // Getting channel closes should return how force closed outputs resolved
 test(`Get channel force closes`, async () => {
-  const {kill, nodes} = await spawnLightningCluster({size});
+  // The channel with the peer is opened with the cluster
+  const cluster = await spawnLightningCluster({capacity, size});
 
-  const [{generate, lnd}, target] = nodes;
+  const [channel] = cluster.channels;
+  const {kill} = cluster;
+  const [{generate, lnd}, target] = cluster.nodes;
 
   try {
-    const channel = await setupChannel({capacity, generate, lnd, to: target});
-
     // The peer force closes the channel
     const closing = await asyncRetry({interval, times}, async () => {
       return await closeChannel({

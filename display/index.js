@@ -4,6 +4,7 @@ const describeRoute = require('./describe_route');
 const describeRoutingFailure = require('./describe_routing_failure');
 const formatDuration = require('./format_duration');
 const formatFeeRate = require('./format_fee_rate');
+const formatLiquidity = require('./format_liquidity');
 const getIcons = require('./get_icons');
 const isMatchingFilters = require('./is_matching_filters');
 const segmentMeasure = require('./segment_measure');
@@ -16,6 +17,7 @@ module.exports = {
   describeRoutingFailure,
   formatDuration,
   formatFeeRate,
+  formatLiquidity,
   getIcons,
   isMatchingFilters,
   segmentMeasure,

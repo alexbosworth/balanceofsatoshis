@@ -12,7 +12,7 @@ Supported LND versions:
 
 ## Install
 
-- Requires an [installation of Node.js v22+][nodejs-install-guide]
+- Requires an [installation of Node.js v22.22.2+][nodejs-install-guide]
 
 ```shell
 npm install -g balanceofsatoshis
@@ -50,9 +50,12 @@ bos help commandName
 
 ## Community
 
-Use `bos trade-secret` and buy the secret
-`626f73ff0001010425002302210288be11d147e1525f7f234f304b094d6627d2c70f3313d7ba3696887b261c4447`
-to gain access to the private Telegram group.
+Use `bos trade-secret`, choose Buy Secret, and enter this offer to gain
+access to the private Telegram group:
+
+```
+lno1pqp3apyqpgknzgzfdemxjar9yp6x7gzswf5hvct5v5syyctvv9hxxefqdanzq5mpw3hhx6rfwvsywun0w4cquprtnpjlcyycq0gxwkzc8w6323m55m4jyxcjwmy7stt9hwkwe2qxmy8zpsgg7jcuwqc9zgnsc7r4f2yyyhwqqj0yep6rlx2h9ru66vxdeup6wqxjt9sz3gqs92ttuw8apa24vmrs6g2urz80delzj0lplj4yrcnjhu4w9y9zzngrqqe8cvesuxlxe30at27ed4mhf04ufcxtq4z9u7zj2d8s975m6hexgqhj6l2amanwz7a56lynuhczs5c520u3vggz6vlgptfprpux9zl0r46japup7pe8esh6zrnyy6wa3v3nvgdms2n0uwa8zkk3kqqyk9flpsczqyqsgyqqmj2h4v5qu5r6e709ejfp2x0z
+```
 
 Or if you can't use bos yet you can ask about it on the
 [public group](https://t.me/balanceofsatoshis)
@@ -321,6 +324,21 @@ You can also add a JSON file to your .bos directory: config.json, add
 - `tags.json`: the tags made with `bos tags`
 - `telegram_bot_api_key`: the bot API key that `bos telegram` asked for
 - `YOUR_NODE_NAME/credentials.json`: the credentials of a saved node
+
+## Swap Out Recovery
+
+`bos swap-out --recovery` continues a swap from a recovery secret of
+`bos swap-out`, or from a recovery code of `bos swap`:
+
+- A funding request that is not paid is shown to pay by hand, it is not paid
+- A swap service deposit that is not paid is shown to pay by hand
+- A swap service swap with neither payment made from this node is continued
+    with a warning, as its payments can be made from another wallet
+- The deposit of a swap with a peer is paid when it is missing
+- `--max-deposit` is not applied: a deposit limit is checked at every stage
+    of a swap, so it could stop the funds of a swap being recovered after
+    the deposit is paid. The missing deposit of a swap with a peer is paid
+    at any amount, so only recover a code of a swap that you started
 
 ## Linux Fu
 

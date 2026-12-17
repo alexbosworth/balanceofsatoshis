@@ -18,7 +18,6 @@ const {getIdentity} = require('ln-service');
 const {getNetwork} = require('ln-sync');
 const {getNode} = require('ln-service');
 const {getNodeAlias} = require('ln-sync');
-const {getPayment} = require('ln-service');
 const {getSwapOutQuote} = require('goldengate');
 const {getSwapOutTerms} = require('goldengate');
 const {getSyntheticOutIgnores} = require('probing');
@@ -32,6 +31,7 @@ const {subscribeToMultiPathProbe} = require('probing');
 const {subscribeToPayViaRequest} = require('ln-service');
 
 const channelForSend = require('./channel_for_send');
+const checkSwapPayments = require('./check_swap_payments');
 const {cltvDeltaBuffer} = require('./constants');
 const continueWhenClaiming = require('./continue_when_claiming');
 const {currencySymbols} = require('./../network/networks');
@@ -56,10 +56,12 @@ const {maxPathfindingMs} = require('./constants');
 const {maxRoutingFeeDenominator} = require('./constants');
 const {minConfs} = require('./constants');
 const {minutesPerBlock} = require('./constants');
+const recoverySwapDetails = require('./recovery_swap_details');
 const showSignedClaims = require('./show_signed_claims');
 const {signedClaimsConfTarget} = require('./constants');
 const {slowDelayMinutes} = require('./constants');
 const {swapOutSafetyNotes} = require('./constants');
+const updateWithAmount = require('./update_with_amount');
 
 const addressMatch = /\b((bc|tb)(0([ac-hj-np-z02-9]{39}|[ac-hj-np-z02-9]{59})|1[ac-hj-np-z02-9]{8,87})|([13]|[mn2])[a-km-zA-HJ-NP-Z1-9]{25,39})\b/i;
 const {ceil} = Math;
@@ -70,7 +72,6 @@ const httpMatch = /^https?:\/\//;
 const {isArray} = Array;
 const isLimit = n => Number.isSafeInteger(n) && n > 0;
 const isPayUpdate = update => !!externalPayUpdates.find(n => !!update[n]);
-const noDepositLimit = Number.MAX_SAFE_INTEGER;
 const ppm = (fee, tokens) => Math.ceil(fee * 1e6 / tokens);
 const {round} = Math;
 const sumOf = tokens => tokens.reduce((sum, n) => sum + n, Number());
@@ -383,7 +384,7 @@ module.exports = (args, cbk) => {
         cbk);
       }],
 
-      // Check that a payment of a recovered swap was made, so it started
+      // Check that a payment of a recovered swap was made from this node
       checkPayments: [
         'getNetwork',
         'recover',
@@ -405,33 +406,13 @@ module.exports = (args, cbk) => {
 
         const details = decodeLoopResponse({network, response});
 
-        return asyncMap([details.deposit_id, details.fund_id], (id, cbk) => {
-          return getPayment({id, lnd: args.lnd}, (err, res) => {
-            // Exit early when the payment was never made
-            if (isArray(err) && err.slice().shift() === 404) {
-              return cbk(null, {is_started: false});
-            }
-
-            if (!!err) {
-              return cbk(err);
-            }
-
-            // A payment that is paid or in flight started the swap
-            return cbk(null, {is_started: !res.is_failed});
-          });
+        // A swap that was not paid for from this node is still continued
+        return checkSwapPayments({
+          ids: [details.deposit_id, details.fund_id],
+          lnd: args.lnd,
+          logger: args.logger,
         },
-        (err, res) => {
-          if (!!err) {
-            return cbk(err);
-          }
-
-          // Exit early when a payment started the swap, the swap continues
-          if (res.some(n => n.is_started)) {
-            return cbk();
-          }
-
-          return cbk([404, 'SwapNeverStartedSwapPaymentsNotMade']);
-        });
+        cbk);
       }],
 
       // Get swap out limits
@@ -1121,18 +1102,14 @@ module.exports = (args, cbk) => {
       {
         // Exit early when recovering an in-progress swap
         if (!!args.recovery) {
-          return cbk(null, {
-            is_external_funding: recover.is_external_funding,
+          return cbk(null, recoverySwapDetails({
             is_loop_service: recover.is_loop_service,
-            // The deposit was agreed to when the swap began, so no limit
-            // is applied: a limit here could only stop the funds recovery
-            max_deposit: noDepositLimit,
-            max_fee_deposit: recover.max_deposit_fee,
+            max_deposit_fee: recover.max_deposit_fee,
             min_confirmations: recover.min_confirmations,
             recovery: recover.recovery,
             response: recover.response,
             sweep_address: recover.sweep_address,
-          });
+          }));
         }
 
         // Funding payments are made here with the chosen routes
@@ -1210,7 +1187,9 @@ module.exports = (args, cbk) => {
             return;
           }
 
-          return args.logger.info(update);
+          // A recovery leaves requests that are not paid yet to pay by hand,
+          // so they are shown with their amounts
+          return args.logger.info(updateWithAmount({update}).update);
         });
 
         emitter.on('unilateral_claims', ({claims}) => {

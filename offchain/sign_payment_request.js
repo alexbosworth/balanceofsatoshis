@@ -1,14 +1,13 @@
-const {randomBytes} = require('crypto');
-
 const asyncAuto = require('async/auto');
 const asyncify = require('async/asyncify');
-const asyncRetry = require('async/retry');
 const {createSignedRequest} = require('ln-service');
 const {createUnsignedRequest} = require('ln-service');
 const {decode} = require('bip66');
 const {returnResult} = require('asyncjs-util');
 const {signBytes} = require('ln-service');
 const tinysecp256k1 = require('tiny-secp256k1');
+
+const {virtualCltvDelta} = require('./constants');
 
 const bufferAsHex = buffer => Buffer.from(buffer).toString('hex');
 const {concat} = Buffer;
@@ -21,8 +20,6 @@ const {isArray} = Array;
 const {isPrivate} = tinysecp256k1;
 const keyFamilyIdentity = 6;
 const keyIndexIdentity = 0;
-const makePrivateKey = () => randomBytes(32);
-const minimalCltvDelta = 18;
 const rValue = r => r.length === 33 ? r.slice(1) : r;
 const tooLong = 'ExpectedBlindedPathWithinDataLengthLimitToConvertToHex';
 const unit8AsHex = n => Buffer.from(n).toString('hex');
@@ -51,6 +48,7 @@ const virtualChannelId = '805x805x805';
       bit: <BOLT 09 Feature Bit Number>
     }]
     id: <Payment Hash Hex String>
+    [is_virtual]: <Is Using Virtual Channel Bool>
     lnd: <Authenticated LND API Object>
     network: <BitcoinJs Network Name String>
     [paths]: [{
@@ -68,6 +66,8 @@ const virtualChannelId = '805x805x805';
     }]
     [payment]: <Payment Nonce Hex String>
     tokens: <Invoiced Amount Tokens Number>
+    [virtual_fee_rate]: <Virtual Channel Fee Rate PPM Number>
+    [virtual_private_key]: <Virtual Node Private Key Hex String>
   }
 
   @returns via cbk or Promise
@@ -129,36 +129,30 @@ module.exports = (args, cbk) => {
           return cbk([400, 'ExpectedTokensToInvoiceToSignPaymentRequest']);
         }
 
+        if (!!args.is_virtual && !args.virtual_private_key) {
+          return cbk([400, 'ExpectedVirtualKeyToSignPaymentRequest']);
+        }
+
         return cbk();
       },
 
-      // Generate key pair
+      // Derive the virtual node key pair
       getKeyPair: ['validate', ({}, cbk) => {
         // Exit early when not using a virtual channel
         if (!args.is_virtual) {
           return cbk();
         }
 
-        return asyncRetry({}, cbk => {
-          const privateKey = makePrivateKey();
+        const privateKey = hexAsBuffer(args.virtual_private_key);
 
-          // Very rarely random bytes are not a valid private key
-          if (!isPrivate(privateKey)) {
-            return cbk([503, 'ExpectedValidPrivateKeyFromRandomBytes']);
-          }
+        if (!isPrivate(privateKey)) {
+          return cbk([400, 'ExpectedValidVirtualKeyToSignPaymentRequest']);
+        }
 
-          const publicKey = derivePublicKey(privateKey);
-
-          if (!publicKey) {
-            return cbk([503, 'ExpectedDerivedPublicKeyFromPrivateKey']);
-          }
-
-          return cbk(null, {
-            private_key: privateKey,
-            public_key: bufferAsHex(publicKey),
-          });
-        },
-        cbk);
+        return cbk(null, {
+          private_key: privateKey,
+          public_key: bufferAsHex(derivePublicKey(privateKey)),
+        });
       }],
 
       // Assemble the hop hints from the chosen hint channels
@@ -177,7 +171,7 @@ module.exports = (args, cbk) => {
             {
               base_fee_mtokens: Number().toString(),
               channel: virtualChannelId,
-              cltv_delta: minimalCltvDelta,
+              cltv_delta: virtualCltvDelta,
               fee_rate: args.virtual_fee_rate || Number(),
               public_key: getKeyPair.public_key,
             },

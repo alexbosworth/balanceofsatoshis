@@ -17,6 +17,7 @@ const uniq = arr => Array.from(new Set(arr));
       outgoing_channel: <Outgoing Standard Format Channel Id String>
       tokens: <Forwarded Tokens Number>
     }]
+    [is_outbound]: <Only Forwards Out Through Peer Bool>
     private_channels: [{
       [id]: <Private Channel Id String>
       partner_public_key: <Partner Public Key Hex String>
@@ -63,15 +64,16 @@ module.exports = args => {
   const channelIds = uniq(allChans);
 
   const forwards = args.forwards.filter(forward => {
-    if (channelIds.indexOf(forward.incoming_channel) !== notFound) {
-      return true;
-    }
-
     if (channelIds.indexOf(forward.outgoing_channel) !== notFound) {
       return true;
     }
 
-    return false;
+    // Exit early when forwards in from the peer are not wanted
+    if (!!args.is_outbound) {
+      return false;
+    }
+
+    return channelIds.indexOf(forward.incoming_channel) !== notFound;
   });
 
   return {forwards};

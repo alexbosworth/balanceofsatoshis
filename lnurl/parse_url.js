@@ -9,6 +9,7 @@ const isUsername = n => /^[a-z0-9_.-]*$/.test(n);
 const join = arr => arr.join('');
 const parseEmail = email => email.split('@');
 const prefix = 'lnurl';
+const secureProtocol = 'https:';
 const sslProtocol = 'https://';
 const urlString = '/.well-known/lnurlp/';
 const wordsAsUtf8 = n => Buffer.from(bech32.fromWords(n)).toString('utf8');
@@ -67,6 +68,11 @@ module.exports = ({url}) => {
   // Exit with error when the lnurl does not hold a valid URL
   if (!URL.canParse(decoded)) {
     throw new Error('ExpectedValidUrlInLnurl');
+  }
+
+  // LNURL allows plain http only for onion services, which are not supported
+  if (new URL(decoded).protocol !== secureProtocol) {
+    throw new Error('ExpectedHttpsUrlInLnurl');
   }
 
   return {url: decoded};

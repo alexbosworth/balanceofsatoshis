@@ -1,5 +1,32 @@
 # Versions
 
+## 27.0.0
+
+- `chart-fees-earned`: Add `--by-rate` to show forwards by the fee rate paid
+- `chart-fees-paid`: Add `--by-rate` to show payments by the fee rate paid
+- `forwards`, `peers`: Highlight liquidity by the amount over the reserve
+- `invoice`: Answer probes of `--virtual` invoices as the virtual node
+- `pay`, `probe`: Ask an offer that does not answer for an invoice up to 3
+    times
+- `server`: Add serving an open trade from its `trade-secret` service
+    record, until its secrets are sold or its offer expires
+- `server`: Invoices expire after three days, up from an hour
+- `server`: Send up to 20 invoices an hour in a large onion message when
+    they do not fit in a regular reply
+- `swap-out`: Show the amounts of the requests to pay on `--recovery`
+- `trade-secret`: Add open trades that sell secrets with a trade offer, and
+    Manage Trade to serve and restock them
+
+### Breaking Changes
+
+- Remove support for node.js below 22.22.2, 22.22.2+ is now required
+- `telegram`: The bot no longer serves `trade-secret` open trades, and no
+    longer posts when a trade is created or sold. Use `bos server` with the
+    service record of the trade to serve it instead
+- `trade-secret`: Remove anchored open trades and experimental channel
+    trades. Open trades made before this version can no longer be served or
+    bought: sell them again as a new open trade
+
 ## 26.2.1
 
 - Remove terminal control characters from what is shown in output and questions

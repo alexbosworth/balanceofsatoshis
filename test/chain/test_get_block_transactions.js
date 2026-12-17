@@ -3,12 +3,11 @@ const {rejects} = require('node:assert').strict;
 const test = require('node:test');
 
 const {idForTransaction} = require('@alexbosworth/blockchain');
-const {numberAsCompactInt} = require('@alexbosworth/blockchain');
 const {transactionFromComponents} = require('@alexbosworth/blockchain');
 
+const {blockWithTransactions} = require('./../fixtures');
 const method = require('./../../chain/get_block_transactions');
 
-const blockHeaderByteLength = 80;
 const height = 100;
 
 const makeTx = ({id, tokens}) => {
@@ -21,11 +20,7 @@ const makeTx = ({id, tokens}) => {
 };
 
 // Make a hex encoded block out of raw transactions
-const makeBlock = txs => Buffer.concat([
-  Buffer.alloc(blockHeaderByteLength),
-  numberAsCompactInt({number: txs.length}).encoded,
-  ...txs.map(tx => Buffer.from(tx, 'hex')),
-]).toString('hex');
+const makeBlock = txs => blockWithTransactions({transactions: txs}).block;
 
 const tx = makeTx({id: Buffer.alloc(32).toString('hex'), tokens: 1000});
 const otherTx = makeTx({id: Buffer.alloc(32, 1).toString('hex'), tokens: 2});

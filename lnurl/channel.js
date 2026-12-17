@@ -1,5 +1,3 @@
-const {isIP} = require('net');
-
 const asyncAuto = require('async/auto');
 const {bech32} = require('bech32');
 const {addPeer} = require('ln-service');
@@ -18,6 +16,7 @@ const parseUri = n => n.split('@');
 const prefix = 'lnurl';
 const sslProtocol = 'https:';
 const tag = 'channelRequest';
+const timeoutMs = 1000 * 60;
 const typeDefault = '0';
 const types = [{name: 'Public', value: '0'}, {name: 'Private', value: '1'}];
 const wordsAsUtf8 = n => Buffer.from(bech32.fromWords(n)).toString('utf8');
@@ -86,7 +85,19 @@ module.exports = (args, cbk) => {
 
         const url = wordsAsUtf8(words);
 
-        return args.request({url, json: true}, (err, r, json) => {
+        // Exit early when the LNURL does not hold a URL
+        if (!URL.canParse(url)) {
+          return cbk([400, 'ExpectedValidUrlInLnurlToRequestChannel']);
+        }
+
+        // LNURL allows plain http only for onion services, not supported
+        if (new URL(url).protocol !== sslProtocol) {
+          return cbk([400, 'ExpectedHttpsUrlInLnurlToRequestChannel']);
+        }
+
+        const timeout = timeoutMs;
+
+        return args.request({timeout, url, json: true}, (err, r, json) => {
           if (!!err) {
             return cbk([503, 'FailureGettingLnurlDataFromUrl', {err}]);
           }
@@ -222,6 +233,7 @@ module.exports = (args, cbk) => {
             k1: getTerms.k1,
             remoteid: getIdentity.public_key,
           },
+          timeout: timeoutMs,
           url: getTerms.url,
         },
         (err, r, json) => {
@@ -265,6 +277,7 @@ module.exports = (args, cbk) => {
             private: askPrivate,
             remoteid: getIdentity.public_key,
           },
+          timeout: timeoutMs,
           url: getTerms.url,
         },
         (err, r, json) => {

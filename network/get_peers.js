@@ -19,9 +19,9 @@ const moment = require('moment');
 const {returnResult} = require('asyncjs-util');
 const size = require('window-size');
 
-const {authenticatedLnd} = require('./../lnd');
 const {chartAliasForPeer} = require('./../display');
 const {formatFeeRate} = require('./../display');
+const {formatLiquidity} = require('./../display');
 const {getIcons} = require('./../display');
 const {getPastForwards} = require('./../routing');
 const {isMatchingFilters} = require('./../display');
@@ -38,6 +38,7 @@ const {max} = Math;
 const minutesPerBlock = network => network === 'ltcmainnet' ? 10 / 4 : 10;
 const notNull = array => array.filter(n => n !== null);
 const notFoundIndex = -1;
+const overReserve = (n, reserve) => Math.max(0, n - (reserve || 0));
 const {round} = Math;
 const sumOf = arr => arr.reduce((sum, n) => sum + n, Number());
 const sumMtokens = arr => arr.reduce((sum, n) => sum + BigInt(n), BigInt(0));
@@ -544,6 +545,15 @@ module.exports = (args, cbk) => {
             });
           } catch (err) {}
 
+          // What can move is what is over the reserve of each channel
+          const usableIn = channels.map(channel => {
+            return overReserve(channel.remote_balance, channel.remote_reserve);
+          });
+
+          const usableOut = channels.map(channel => {
+            return overReserve(channel.local_balance, channel.local_reserve);
+          });
+
           return {
             alias: node.alias,
             downtime_percentage: round(100 * (downtime / (downtime + uptime))),
@@ -562,58 +572,71 @@ module.exports = (args, cbk) => {
             last_activity: args.idle_days !== undefined ? lastActivity : null,
             outbound_liquidity: sumOf(channels.map(n => n.local_balance)),
             public_key: publicKey,
+            usable_inbound: sumOf(usableIn),
+            usable_outbound: sumOf(usableOut),
           };
         })).filter(n => !!n);
 
-        return {
-          peers: sortBy({array: peers, attribute: args.sort_by || defaultSort})
-            .sorted
-            .filter(n => args.omit.indexOf(n.public_key) === notFoundIndex)
-            .filter(n => {
-              // Always return peer when no idle days are specified
-              if (!args.idle_days) {
-                return true;
-              }
+        const {sorted} = sortBy({
+          array: peers,
+          attribute: args.sort_by || defaultSort,
+        });
 
-              const hasPendingChan = getPending.pending_channels.find(chan => {
-                return chan.partner_public_key === n.public_key;
-              });
-
-              if (!!hasPendingChan) {
-                return false;
-              }
-
-              const after = moment().subtract(args.idle_days, 'days').unix();
-
-              if (n.last_activity > after) {
-                return false;
-              }
-
+        const listed = sorted
+          .filter(n => args.omit.indexOf(n.public_key) === notFoundIndex)
+          .filter(n => {
+            // Always return peer when no idle days are specified
+            if (!args.idle_days) {
               return true;
-            })
-            .map(peer => {
-              const rate = peer.inbound_fee_rate;
+            }
 
-              return {
-                alias: peer.alias,
-                downtime_percentage: peer.downtime_percentage,
-                est_disk_usage_mb: peer.est_disk_usage_mb,
-                fee_earnings: peer.fee_earnings,
-                first_connected: fromNow(peer.first_connected),
-                last_activity: fromNow(peer.last_activity),
-                inbound_fee_rate: formatFeeRate({rate}).display,
-                inbound_liquidity: peer.inbound_liquidity,
-                is_forwarding: peer.is_forwarding,
-                is_inbound_disabled: peer.is_inbound_disabled,
-                is_offline: peer.is_offline,
-                is_pending: peer.is_pending,
-                is_private: peer.is_private,
-                is_small_max_htlc: peer.is_small_max_htlc || undefined,
-                is_thawing: peer.is_thawing,
-                outbound_liquidity: peer.outbound_liquidity,
-                public_key: peer.public_key,
-              };
-            }),
+            const hasPendingChan = getPending.pending_channels.find(chan => {
+              return chan.partner_public_key === n.public_key;
+            });
+
+            if (!!hasPendingChan) {
+              return false;
+            }
+
+            const after = moment().subtract(args.idle_days, 'days').unix();
+
+            if (n.last_activity > after) {
+              return false;
+            }
+
+            return true;
+          });
+
+        // The usable liquidity is for the colors of the table: it is kept
+        // out of the peers that are returned
+        return {
+          peers: listed.map(peer => {
+            const rate = peer.inbound_fee_rate;
+
+            return {
+              alias: peer.alias,
+              downtime_percentage: peer.downtime_percentage,
+              est_disk_usage_mb: peer.est_disk_usage_mb,
+              fee_earnings: peer.fee_earnings,
+              first_connected: fromNow(peer.first_connected),
+              last_activity: fromNow(peer.last_activity),
+              inbound_fee_rate: formatFeeRate({rate}).display,
+              inbound_liquidity: peer.inbound_liquidity,
+              is_forwarding: peer.is_forwarding,
+              is_inbound_disabled: peer.is_inbound_disabled,
+              is_offline: peer.is_offline,
+              is_pending: peer.is_pending,
+              is_private: peer.is_private,
+              is_small_max_htlc: peer.is_small_max_htlc || undefined,
+              is_thawing: peer.is_thawing,
+              outbound_liquidity: peer.outbound_liquidity,
+              public_key: peer.public_key,
+            };
+          }),
+          usable: listed.map(peer => ({
+            inbound: peer.usable_inbound,
+            outbound: peer.usable_outbound,
+          })),
         };
       }],
 
@@ -661,20 +684,23 @@ module.exports = (args, cbk) => {
               !!args.earnings_days ? 'Earned' : null,
               !!isWideSize ? 'Public Key' : null,
             ]).map(n => !args.is_monochrome ? bold(n) : n)])
-            .concat(peers.peers.map(peer => {
+            .concat(peers.peers.map((peer, i) => {
               const earnings = formatTokens({
                 is_monochrome: args.is_monochrome,
                 tokens: peer.fee_earnings,
               });
 
-              const inbound = formatTokens({
+              // Liquidity stands out by how much of it is over the reserve
+              const inbound = formatLiquidity({
                 is_monochrome: args.is_monochrome,
                 tokens: peer.inbound_liquidity,
+                usable: peers.usable[i].inbound,
               });
 
-              const outbound = formatTokens({
+              const outbound = formatLiquidity({
                 is_monochrome: args.is_monochrome,
                 tokens: peer.outbound_liquidity,
+                usable: peers.usable[i].outbound,
               });
 
               const nodeIcons = getIcons.nodes

@@ -4,12 +4,11 @@ const {rejects} = require('node:assert').strict;
 const test = require('node:test');
 
 const {idForTransaction} = require('@alexbosworth/blockchain');
-const {numberAsCompactInt} = require('@alexbosworth/blockchain');
 const {transactionFromComponents} = require('@alexbosworth/blockchain');
 
+const {blockWithTransactions} = require('./../fixtures');
 const method = require('./../../chain/get_close_transactions');
 
-const blockHeaderByteLength = 80;
 const closeHeight = 100;
 const fundingScript = `0020${'01'.repeat(32)}`;
 
@@ -44,11 +43,7 @@ const otherTx = makeTx({
 const otherTxId = idForTransaction({transaction: otherTx}).id;
 
 // Make a hex encoded block out of raw transactions
-const makeBlock = txs => Buffer.concat([
-  Buffer.alloc(blockHeaderByteLength),
-  numberAsCompactInt({number: txs.length}).encoded,
-  ...txs.map(tx => Buffer.from(tx, 'hex')),
-]).toString('hex');
+const makeBlock = txs => blockWithTransactions({transactions: txs}).block;
 
 // By default the block at the close height has no close transactions in it
 const emptyBlock = makeBlock([]);

@@ -17,7 +17,6 @@ const {getChainTransactions} = require('ln-service');
 const {getInvoices} = require('ln-service');
 const {getMasterPublicKeys} = require('ln-service');
 const {pay} = require('ln-service');
-const {setupChannel} = require('ln-docker-daemons');
 const {spawnLightningCluster} = require('ln-docker-daemons');
 
 const {quoteSwapOut} = require('./../macros');
@@ -41,7 +40,9 @@ const tokens = 250000;
 
 // Swapping out should sweep with the script when the server does not cosign
 test(`Swap out through an uncooperative swap server`, async () => {
-  const {kill, nodes} = await spawnLightningCluster({size});
+  // Alice pays for the swap through a channel with the swap server node,
+  // which is opened with the cluster
+  const {kill, nodes} = await spawnLightningCluster({capacity, size});
 
   const [alice, swapNode] = nodes;
 
@@ -52,14 +53,6 @@ test(`Swap out through an uncooperative swap server`, async () => {
     if (!keys.find(n => n.derivation_path === taprootDerivationPath)) {
       return;
     }
-
-    // Alice pays for the swap through a channel with the swap server node
-    await setupChannel({
-      capacity,
-      generate: alice.generate,
-      lnd: alice.lnd,
-      to: swapNode,
-    });
 
     // Wait for the channel to be usable to pay the swap server node
     await asyncRetry({interval, times}, async () => {

@@ -16,6 +16,7 @@ const defaultDays = 60;
 const flatten = arr => [].concat(...arr);
 const {isArray} = Array;
 const isDate = n => /^\d{4}(-(0[1-9]|1[0-2]))?(-(0[1-9]|[12][0-9]|3[01]))?$/.test(n);
+const {isInteger} = Number;
 const maxGetPayments = 100;
 const mtokensAsTokens = n => Number(n / BigInt(1e3));
 const notFound = 404;
@@ -50,6 +51,11 @@ module.exports = (args, cbk) => {
 
         if (!args.lnds.length) {
           return cbk([400, 'ExpectedAnLndToGetFeesChart']);
+        }
+
+        // A days option that is given more than once is not a number
+        if (args.days !== undefined && !isInteger(args.days)) {
+          return cbk([400, 'ExpectedSingleDaysCountToGetReceivedChart']);
         }
 
         // Exit early when there is no end date and no start date

@@ -16,6 +16,7 @@ const {describeRoutingFailure} = require('./../display');
 const {getIgnores} = require('./../routing');
 const {getTags} = require('./../tags');
 const getOutPeers = require('./get_out_peers');
+const {offerInvoiceTries} = require('./constants');
 const probeDestination = require('./probe_destination');
 
 const cltvDeltaBuffer = 3;
@@ -251,6 +252,9 @@ module.exports = (args, cbk) => {
           mtokens: !tokens ? undefined : tokensAsMtokens(tokens),
           offer: args.request,
           payer_note: args.message,
+          // An offer that does not answer in time is asked again
+          resending: n => args.logger.info({asking_offer_again: n}),
+          tries: offerInvoiceTries,
         },
         cbk);
       }],

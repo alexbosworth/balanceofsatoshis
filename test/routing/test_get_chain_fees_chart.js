@@ -103,6 +103,11 @@ const tests = [
     error: [400, 'ExpectedLndToGetChainFeesChart'],
   },
   {
+    args: makeArgs({days: [3, 5]}),
+    description: 'A days count that is given more than once is rejected',
+    error: [400, 'ExpectedSingleDaysCountToGetChainFeesChart'],
+  },
+  {
     args: makeArgs({}),
     description: 'Chain fees chart data is returned in tokens',
     expected: makeExpected({}),

@@ -12,6 +12,7 @@ const forwardsViaPeer = require('./forwards_via_peer');
 const flatten = arr => [].concat(...arr);
 const {isArray} = Array;
 const isPublicKey = n => /^[0-9A-F]{66}$/i.test(n);
+const notFound = 404;
 const pageLimit = 1e3;
 
 /** Get forwards
@@ -19,6 +20,7 @@ const pageLimit = 1e3;
   {
     after: <After Date ISO 8601 String>
     [before]: <Before Date ISO 8601 String>
+    [is_outbound]: <Only Forwards Out Through Via Peers Bool>
     lnd: <Authenticated LND API Object>
     [via]: [<Via Public Key Hex String>]
   }
@@ -36,24 +38,24 @@ const pageLimit = 1e3;
     }]
   }
 */
-module.exports = ({after, before, lnd, via}, cbk) => {
+module.exports = (args, cbk) => {
   return new Promise((resolve, reject) => {
     return asyncAuto({
       // Check arguments
       validate: cbk => {
-        if (!after) {
+        if (!args.after) {
           return cbk([400, 'ExpectedAfterDateToGetForwardsForNode']);
         }
 
-        if (!lnd) {
+        if (!args.lnd) {
           return cbk([400, 'ExpectedAuthenticatedLndToGetForwardsForNode']);
         }
 
-        if (!!via && !isArray(via)) {
+        if (!!args.via && !isArray(args.via)) {
           return cbk([400, 'ExpectedArrayOfPublicKeysForForwardsViaNodes']);
         }
 
-        if (!!via && !!via.filter(n => !isPublicKey(n)).length) {
+        if (!!args.via && !!args.via.filter(n => !isPublicKey(n)).length) {
           return cbk([400, 'ExpectedPublicKeyForViaFilterOfForwardsForNode']);
         }
 
@@ -63,11 +65,11 @@ module.exports = ({after, before, lnd, via}, cbk) => {
       // Get closed channels with via peer
       getClosedChannels: ['validate', ({}, cbk) => {
         // Exit early when there is no via node specified
-        if (!via) {
+        if (!args.via) {
           return cbk();
         }
 
-        return getClosedChannels({lnd}, cbk);
+        return getClosedChannels({lnd: args.lnd}, cbk);
       }],
 
       // Get forwards
@@ -79,18 +81,17 @@ module.exports = ({after, before, lnd, via}, cbk) => {
           cbk => cbk(null, token === false),
           cbk => {
             return getForwards({
-              after,
-              lnd,
               token,
-              before: before || new Date().toISOString(),
+              after: args.after,
+              before: args.before || new Date().toISOString(),
               limit: !token ? pageLimit : undefined,
+              lnd: args.lnd,
             },
             (err, res) => {
               if (!!err) {
                 return cbk(err);
               }
 
-              limit = null;
               token = res.next || false;
 
               res.forwards.forEach(n => forwards.push(n));
@@ -111,17 +112,17 @@ module.exports = ({after, before, lnd, via}, cbk) => {
       // Get private channels
       getPrivateChannels: ['validate', ({}, cbk) => {
         // Exit early when there is no via node specified
-        if (!via) {
+        if (!args.via) {
           return cbk();
         }
 
-        return getChannels({lnd, is_private: true}, (err, res) => {
+        return getChannels({is_private: true, lnd: args.lnd}, (err, res) => {
           if (!!err) {
             return cbk(err);
           }
 
-          const channels = res.channels.map(channel => {
-            return via.includes(channel.partner_public_key);
+          const channels = res.channels.filter(channel => {
+            return args.via.includes(channel.partner_public_key);
           });
 
           return cbk(null, {channels});
@@ -131,18 +132,22 @@ module.exports = ({after, before, lnd, via}, cbk) => {
       // Get node details
       getNode: ['validate', ({}, cbk) => {
         // Exit early when there is no via node specified
-        if (!via) {
+        if (!args.via) {
           return cbk();
         }
 
-        return asyncMap(via, (key, cbk) => {
-          return getNode({lnd, public_key: key}, cbk);
+        return asyncMap(args.via, (key, cbk) => {
+          return getNode({lnd: args.lnd, public_key: key}, (err, res) => {
+            // A node that is not in the graph has no public channels, the
+            // other nodes keep theirs
+            if (isArray(err) && err.slice().shift() === notFound) {
+              return cbk(null, {channels: []});
+            }
+
+            return cbk(err, res);
+          });
         },
         (err, res) => {
-          if (!!err && err.slice().shift() === 404) {
-            return cbk(null, {channels: []});
-          }
-
           if (!!err) {
             return cbk(err);
           }
@@ -160,11 +165,12 @@ module.exports = ({after, before, lnd, via}, cbk) => {
         ({getClosedChannels, getForwards, getNode, getPrivateChannels}, cbk) =>
       {
         const {forwards} = forwardsViaPeer({
-          via,
-          closed_channels: !!via ? getClosedChannels.channels : [],
+          closed_channels: !!args.via ? getClosedChannels.channels : [],
           forwards: getForwards,
-          private_channels: !!via ? getPrivateChannels.channels : [],
-          public_channels: !!via ? getNode.channels : [],
+          is_outbound: args.is_outbound,
+          private_channels: !!args.via ? getPrivateChannels.channels : [],
+          public_channels: !!args.via ? getNode.channels : [],
+          via: args.via,
         });
 
         return cbk(null, {forwards});

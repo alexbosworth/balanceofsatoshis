@@ -1,3 +1,5 @@
+const {randomBytes} = require('crypto');
+
 const asyncAuto = require('async/auto');
 const asyncify = require('async/asyncify');
 const asyncMap = require('async/map');
@@ -9,34 +11,33 @@ const {getHeight} = require('ln-service');
 const {getIdentity} = require('ln-service');
 const {getNetwork} = require('ln-sync');
 const {getNodeAlias} = require('ln-sync');
+const {isPrivate} = require('tiny-secp256k1');
 const {parsePaymentRequest} = require('ln-service');
 const {paymentPathFromChannels} = require('bolt04');
 const qrcode = require('qrcode-terminal');
 const {returnResult} = require('asyncjs-util');
-const {subscribeToForwardRequests} = require('ln-service');
 
 const getInvoiceAmount = require('./get_invoice_amount');
+const receiveVirtualPayment = require('./receive_virtual_payment');
 const selectBlindedPath = require('./select_blinded_path');
 const signPaymentRequest = require('./sign_payment_request');
 
 const blindedPathsFeatureBit = 262;
-const coins = ['BTC'];
+const bufferAsHex = buffer => buffer.toString('hex');
 const defaultFiatRateProvider = 'coinbase';
 const defaultInvoiceDescription = '';
-const defaultTimeoutCheckMs = 1000 * 60 * 3;
 const hoursFromNow = h => new Date(Date.now() + (h * 3600000)).toISOString();
-const interval = 3000;
 const {isArray} = Array;
 const {isInteger} = Number;
 const isNumber = n => !isNaN(n);
+const makePrivateKey = () => randomBytes(32);
 const {max} = Math;
 const maxPathHops = 5;
 const minHopsCount = 4;
-const mtokensAsBigUnit = n => (Number(n / BigInt(1000)) / 1e8).toFixed(8);
+const multiPathFeatureBits = [16, 17];
 const paddingHop = 1;
 const parseRequest = request => parsePaymentRequest({request});
 const paymentSecretFeatureBits = [14, 15];
-const times = 20 * 60 * 24;
 const tokensAsBigUnit = tokens => (tokens / 1e8).toFixed(8);
 const tokensAsMtokens = tokens => (BigInt(tokens) * BigInt(1e3)).toString();
 const uniq = arr => Array.from(new Set(arr));
@@ -389,131 +390,58 @@ module.exports = (args, cbk) => {
         }
       })],
 
+      // Make the key the virtual node signs and fails forwards with
+      virtualKey: ['validate', ({}, cbk) => {
+        // Exit early when not using a virtual channel
+        if (!args.is_virtual) {
+          return cbk();
+        }
+
+        return asyncRetry({}, asyncify(() => {
+          const privateKey = makePrivateKey();
+
+          // Very rarely random bytes are not a valid private key
+          if (!isPrivate(privateKey)) {
+            throw [503, 'ExpectedValidPrivateKeyFromRandomBytes'];
+          }
+
+          return bufferAsHex(privateKey);
+        }),
+        cbk);
+      }],
+
       // Intercept virtual invoice forwards
       interceptVirtualInvoice: [
         'addInvoice',
         'getNetwork',
-        ({addInvoice, getNetwork}, cbk) =>
+        'virtualKey',
+        ({addInvoice, getNetwork, virtualKey}, cbk) =>
       {
         // Exit early when not intercepting the virtual forward
         if (!args.is_virtual) {
           return cbk();
         }
 
-        args.logger.info({listening_for_virtual_channel_payment: true});
+        const invoice = parseRequest(addInvoice.request);
 
-        const expiry = new Date(parseRequest(addInvoice.request).expires_at);
-        let interval;
-        const sub = subscribeToForwardRequests({lnd: args.lnd});
-
-        // Stop listening for the HTLC when the invoice expires
-        interval = setInterval(() => {
-          // Exit early when there is still time left until the expiry date
-          if (new Date() < expiry) {
-            return;
-          }
-
-          clearInterval(interval);
-
-          sub.removeAllListeners();
-
-          return cbk([408, 'TimedOutWaitingForPayment']);
+        return receiveVirtualPayment({
+          amount: args.amount,
+          cltv_delta: invoice.cltv_delta,
+          expires_at: invoice.expires_at,
+          fee_rate: args.virtual_fee_rate,
+          id: addInvoice.id,
+          is_rejecting_option: args.is_rejecting_option,
+          lnd: args.lnd,
+          logger: args.logger,
+          network: getNetwork.network,
+          payment: addInvoice.payment,
+          private_key: virtualKey,
+          provider: args.rate_provider || defaultFiatRateProvider,
+          request: args.request,
+          secret: addInvoice.secret,
+          tokens: addInvoice.tokens,
         },
-        defaultTimeoutCheckMs);
-
-        const finished = (err, res) => {
-          clearInterval(interval);
-
-          sub.removeAllListeners();
-
-          return cbk(err, res);
-        };
-
-        // Listen for an error on the requests subscription
-        sub.on('error', err => {
-          args.logger.error({err});
-
-          return finished(err);
-        });
-
-        // Listen for a payment to the virtual channel invoice
-        sub.on('forward_request', async forward => {
-          // Exit early and accept requests that are not for this invoice
-          if (forward.hash !== addInvoice.id) {
-            return forward.accept({});
-          }
-
-          // Reject too small amounts
-          if (BigInt(forward.mtokens) < BigInt(addInvoice.mtokens)) {
-            return forward.reject({});
-          }
-
-          // Check for optionality
-          if (!!args.is_rejecting_option) {
-            let invoiceAmount;
-
-            try {
-              invoiceAmount = await getInvoiceAmount({
-                amount: args.amount,
-                network: getNetwork.network,
-                provider: args.rate_provider || defaultFiatRateProvider,
-                request: args.request,
-              });
-            } catch (err) {
-              args.logger.error({failed_to_get_invoice_amount: err});
-
-              return forward.reject({});
-            }
-
-            const {tokens} = invoiceAmount;
-
-            // Exit early and reject when the received tokens is too low
-            if (tokens > addInvoice.tokens) {
-              args.logger.error({
-                rejected: true,
-                invoice_acceptable_amount_increased: tokens,
-              });
-
-              return forward.reject({});
-            }
-          }
-
-          args.logger.info({
-            receiving_channel: forward.in_channel,
-            accepting_payment: true,
-          });
-
-          forward.settle({secret: addInvoice.secret});
-
-          // Wait until the payment is no longer pending
-          await asyncRetry({interval, times}, async () => {
-            const {channels} = await getChannels({lnd: args.lnd});
-
-            const channel = channels.find(n => n.id === forward.in_channel);
-
-            if (!channel) {
-              throw new Error('FailedToFindForwardChannel');
-            }
-
-            const pending = channel.pending_payments.find(({payment}) => {
-              return payment === forward.in_channel;
-            });
-
-            if (!!pending) {
-              throw new Error('PaymentIsStillPending');
-            }
-
-            return;
-          });
-
-          const got = BigInt(forward.mtokens) + BigInt(forward.fee_mtokens);
-
-          args.logger.info({received: mtokensAsBigUnit(got)});
-
-          return finished();
-        });
-
-        return;
+        cbk);
       }],
 
       // Create the final signed public payment request
@@ -525,6 +453,7 @@ module.exports = (args, cbk) => {
         'getNetwork',
         'getPolicies',
         'parseAmount',
+        'virtualKey',
         ({
           addInvoice,
           blindedPath,
@@ -533,6 +462,7 @@ module.exports = (args, cbk) => {
           getNetwork,
           getPolicies,
           parseAmount,
+          virtualKey,
         },
         cbk) =>
       {
@@ -546,8 +476,14 @@ module.exports = (args, cbk) => {
 
         const details = parseRequest(addInvoice.request);
 
+        // A virtual node takes a payment in one part, so it does not say that
+        // it takes multiple paths
+        const kept = details.features.filter(n => {
+          return !args.is_virtual || !multiPathFeatureBits.includes(n.bit);
+        });
+
         // A blinded path carries the payment secret, so the feature is dropped
-        const features = !blindedPath ? details.features : details.features
+        const features = !blindedPath ? kept : kept
           .filter(n => !paymentSecretFeatureBits.includes(n.bit))
           .concat([{bit: blindedPathsFeatureBit}]);
 
@@ -566,6 +502,7 @@ module.exports = (args, cbk) => {
           payment: !blindedPath ? addInvoice.payment : undefined,
           tokens: parseAmount.tokens,
           virtual_fee_rate: args.virtual_fee_rate,
+          virtual_private_key: virtualKey,
         },
         cbk);
       }],

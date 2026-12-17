@@ -14,6 +14,7 @@ const prefix = 'lnurl';
 const {round} = Math;
 const sslProtocol = 'https:';
 const tag = 'withdrawRequest';
+const timeoutMs = 1000 * 60;
 const tokensAsMillitokens = n => n * 1000;
 const wordsAsUtf8 = n => Buffer.from(bech32.fromWords(n)).toString('utf8');
 
@@ -73,7 +74,19 @@ module.exports = (args, cbk) => {
 
         const url = wordsAsUtf8(words);
 
-        return args.request({url, json: true}, (err, r, json) => {
+        // Exit early when the LNURL does not hold a URL
+        if (!URL.canParse(url)) {
+          return cbk([400, 'ExpectedValidUrlInLnurlToWithdraw']);
+        }
+
+        // LNURL allows plain http only for onion services, not supported
+        if (new URL(url).protocol !== sslProtocol) {
+          return cbk([400, 'ExpectedHttpsUrlInLnurlToWithdraw']);
+        }
+
+        const timeout = timeoutMs;
+
+        return args.request({timeout, url, json: true}, (err, r, json) => {
           if (!!err) {
             return cbk([503, 'FailureGettingLnUrlDataFromUrl', {err}]);
           }
@@ -193,8 +206,9 @@ module.exports = (args, cbk) => {
         const {k1} = getTerms;
 
         const qs = {k1, pr: createInvoice.request};
+        const timeout = timeoutMs;
 
-        return args.request({url, qs, json: true}, (err, r, json) => { 
+        return args.request({qs, timeout, url, json: true}, (err, r, json) => {
           if (!!err) {
             return cbk([503, 'UnexpectedErrorRequestingLnurlWithdraw', {err}]);
           }

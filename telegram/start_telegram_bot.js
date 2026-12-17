@@ -5,7 +5,6 @@ const asyncForever = require('async/forever');
 const asyncMap = require('async/map');
 const asyncRetry = require('async/retry');
 const {getForwards} = require('ln-service');
-const {getNetwork} = require('ln-service');
 const {getTransactionRecord} = require('ln-sync');
 const {getWalletInfo} = require('ln-service');
 const {handleBackupCommand} = require('ln-telegram');
@@ -33,18 +32,14 @@ const {notifyOfForwards} = require('ln-telegram');
 const {postChainTransaction} = require('ln-telegram');
 const {postClosedMessage} = require('ln-telegram');
 const {postClosingMessage} = require('ln-telegram');
-const {postCreatedTrade} = require('ln-telegram');
 const {postOpenMessage} = require('ln-telegram');
 const {postOpeningMessage} = require('ln-telegram');
 const {postNodesOnline} = require('ln-telegram');
 const {postSettledInvoice} = require('ln-telegram');
 const {postSettledPayment} = require('ln-telegram');
-const {postSettledTrade} = require('ln-telegram');
 const {postUpdatedBackup} = require('ln-telegram');
 const {returnResult} = require('asyncjs-util');
-const {serviceAnchoredTrades} = require('paid-services');
 const {subscribeToBackups} = require('ln-service');
-const {subscribeToBlocks} = require('goldengate');
 const {subscribeToChannels} = require('ln-service');
 const {subscribeToInvoices} = require('ln-service');
 const {subscribeToPastPayments} = require('ln-service');
@@ -54,6 +49,7 @@ const {subscribeToTransactions} = require('ln-service');
 const getNodeDetails = require('./get_node_details');
 const interaction = require('./interaction');
 const named = require('./../package').name;
+const pollForUpdates = require('./poll_for_updates');
 const {version} = require('./../package');
 
 const fileAsDoc = file => new InputFile(file.source, file.filename);
@@ -66,7 +62,6 @@ let isBotInit = false;
 const isNumber = n => !isNaN(n);
 const limit = 99999;
 const markdown = {parse_mode: 'Markdown'};
-const maxCommandDelayMs = 1000 * 10;
 const restartSubscriptionTimeMs = 1000 * 30;
 const sanitize = n => (n || '').replace(/_/g, '\\_').replace(/[*~`]/g, '');
 
@@ -199,7 +194,7 @@ module.exports = (args, cbk) => {
               from: ctx.message.from.id,
               id: connectedId,
               nodes: (await getLnds(args.logger, names, args.nodes)).nodes,
-              reply: ctx.reply,
+              reply: (n, opt) => ctx.reply(n, opt),
               send: (n, opts) => ctx.replyWithDocument(fileAsDoc(n), opts),
             });
           } catch (err) {
@@ -234,12 +229,16 @@ module.exports = (args, cbk) => {
         });
 
         // Handle command to get the connect id
-        args.bot.command('connect', ctx => {
-          handleConnectCommand({
-            from: ctx.from.id,
-            id: connectedId,
-            reply: n => ctx.reply(n, markdown),
-          });
+        args.bot.command('connect', async ctx => {
+          try {
+            await handleConnectCommand({
+              from: ctx.from.id,
+              id: connectedId,
+              reply: n => ctx.reply(n, markdown),
+            });
+          } catch (err) {
+            args.logger.error({err});
+          }
         });
 
         // Handle command to view costs over the past week
@@ -374,7 +373,11 @@ module.exports = (args, cbk) => {
           const budget = paymentsLimit;
 
           if (!budget) {
-            ctx.reply(interaction.pay_budget_depleted);
+            try {
+              await ctx.reply(interaction.pay_budget_depleted);
+            } catch (err) {
+              args.logger.error({err});
+            }
 
             return;
           }
@@ -416,11 +419,15 @@ module.exports = (args, cbk) => {
         });
 
         // Handle command to start the bot
-        args.bot.command('start', ctx => {
-          handleStartCommand({
-            id: connectedId,
-            reply: n => ctx.reply(n, markdown),
-          });
+        args.bot.command('start', async ctx => {
+          try {
+            await handleStartCommand({
+              id: connectedId,
+              reply: n => ctx.reply(n, markdown),
+            });
+          } catch (err) {
+            args.logger.error({err});
+          }
         });
 
         // Terminate the running bot
@@ -510,7 +517,17 @@ module.exports = (args, cbk) => {
           },
         );
 
-        args.bot.start();
+        // A rejection that nothing handles would end the process, like a
+        // reply that is not awaited: it is logged instead. This is added
+        // once for the process, as the bot is only set up once
+        process.on('unhandledRejection', err => {
+          return args.logger.error({unhandled_rejection: err});
+        });
+
+        // Polling for updates that fails is started again, not left stopped
+        pollForUpdates({bot: args.bot, logger: args.logger}, err => {
+          return !!err ? args.logger.error({err}) : null;
+        });
 
         // Avoid re-registering bot actions
         isBotInit = true;
@@ -889,76 +906,6 @@ module.exports = (args, cbk) => {
             sub.removeAllListeners();
 
             return cbk([503, 'UnexpectedErrorInPendingSubscription', {err}]);
-          });
-
-          return;
-        },
-        cbk);
-      }],
-
-      // Service trade secrets
-      secrets: ['getNodes', 'userId', ({getNodes}, cbk) => {
-        return asyncEach(getNodes, (node, cbk) => {
-          const start = new Date().toISOString();
-
-          const sub = serviceAnchoredTrades({
-            lnd: node.lnd,
-            request: args.request,
-          });
-
-          subscriptions.push(sub);
-
-          sub.on('settled', async trade => {
-            // Ignore trades without tokens
-            if (!trade.tokens) {
-              return;
-            }
-
-            try {
-              await postSettledTrade({
-                api: args.bot.api,
-                description: trade.description,
-                destination: node.public_key,
-                lnd: node.lnd,
-                nodes: getNodes,
-                to: trade.to,
-                tokens: trade.tokens,
-                user: connectedId,
-              });
-            } catch (err) {
-              args.logger.error({err});
-            }
-          });
-
-          sub.on('start', async trade => {
-            // Exit early when this is an older trade or has no tokens
-            if (!trade.tokens || trade.created_at < start) {
-              return;
-            }
-
-            try {
-              await postCreatedTrade({
-                api: args.bot.api,
-                description: trade.description,
-                destination: node.public_key,
-                expires_at: trade.expires_at,
-                id: trade.id,
-                lnd: node.lnd,
-                nodes: getNodes,
-                tokens: trade.tokens,
-                user: connectedId,
-              });
-            } catch (err) {
-              args.logger.error({err});
-            }
-          });
-
-          sub.once('error', err => {
-            sub.removeAllListeners();
-
-            args.logger.error({err});
-
-            return cbk(err);
           });
 
           return;

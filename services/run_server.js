@@ -2,15 +2,20 @@ const asyncAuto = require('async/auto');
 const {createSupportOffer} = require('paid-services');
 const qrcode = require('qrcode-terminal');
 const {returnResult} = require('asyncjs-util');
+const {serveOpenTrade} = require('paid-services');
+const {serviceRecordType} = require('paid-services');
 const {serviceSupportOffer} = require('paid-services');
 
 const getOfferIntroduction = require('./get_offer_introduction');
 const supporterDetails = require('./supporter_details');
 
 const isHex = n => typeof n === 'string' && /^([0-9a-f]{2})+$/i.test(n);
+const supportService = 'support';
+const tradeService = 'trade_secrets';
 const urlForOffer = offer => `lightning:${offer}`;
 
-/** Run a server of paid services: a support offer that supporters can pay
+/** Run a server of paid services: a support offer that supporters can pay,
+  or an open trade that sells secrets
 
   A new support offer service is made, unless the service record of a service
   that was made before is given to resume running it. The offer is shown once
@@ -28,6 +33,7 @@ const urlForOffer = offer => `lightning:${offer}`;
     lnd: <Authenticated LND API Object>
     logger: <Winston Logger Object>
     [record]: <Resume Service With Service Record Hex String>
+    request: <Request Function>
   }
 
   @returns via cbk or Promise
@@ -49,11 +55,59 @@ module.exports = (args, cbk) => {
           return cbk([400, 'ExpectedHexServiceRecordToResumeService']);
         }
 
+        if (!args.request) {
+          return cbk([400, 'ExpectedRequestFunctionToRunServer']);
+        }
+
         return cbk();
       },
 
+      // The service that the record is for, a new service is a support offer
+      serviceName: ['validate', ({}, cbk) => {
+        // Exit early when making a new support offer
+        if (!args.record) {
+          return cbk(null, supportService);
+        }
+
+        let name;
+
+        try {
+          name = serviceRecordType({record: args.record}).service;
+        } catch (err) {
+          return cbk([400, 'ExpectedServiceRecordToRunServer', {err}]);
+        }
+
+        // Exit early when the record is not for a service that can be run
+        if (![supportService, tradeService].includes(name)) {
+          return cbk([400, 'UnsupportedServiceRecordTypeToRunServer']);
+        }
+
+        // Exit early when asked for a QR code, which a trade does not show
+        if (name === tradeService && !!args.is_including_qr) {
+          return cbk([400, 'QrCodeIsNotSupportedForTradeServiceRecord']);
+        }
+
+        return cbk(null, name);
+      }],
+
+      // Serve an open trade until its secrets are sold or its offer expires
+      serveTrade: ['serviceName', ({serviceName}, cbk) => {
+        // Exit early when the record is not for a trade
+        if (serviceName !== tradeService) {
+          return cbk();
+        }
+
+        return serveOpenTrade({
+          lnd: args.lnd,
+          logger: args.logger,
+          record: args.record,
+          request: args.request,
+        },
+        cbk);
+      }],
+
       // Find the peer to start a new offer path at, for a private node
-      getIntroduction: ['validate', ({}, cbk) => {
+      getIntroduction: ['serviceName', ({}, cbk) => {
         // Exit early when resuming a service, its offer already has a path
         if (!!args.record) {
           return cbk(null, {});
@@ -77,7 +131,16 @@ module.exports = (args, cbk) => {
       }],
 
       // Run the support offer service until it ends
-      run: ['createOffer', ({createOffer}, cbk) => {
+      run: [
+        'createOffer',
+        'serviceName',
+        ({createOffer, serviceName}, cbk) =>
+      {
+        // Exit early when the record is for a trade, which is served instead
+        if (serviceName !== supportService) {
+          return cbk();
+        }
+
         const record = !createOffer ? args.record : createOffer.record;
 
         let service;

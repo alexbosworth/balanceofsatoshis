@@ -3,12 +3,11 @@ const {rejects} = require('node:assert').strict;
 const test = require('node:test');
 
 const {idForTransaction} = require('@alexbosworth/blockchain');
-const {numberAsCompactInt} = require('@alexbosworth/blockchain');
 const {transactionFromComponents} = require('@alexbosworth/blockchain');
 
+const {blockWithTransactions} = require('./../fixtures');
 const method = require('./../../chain/get_closes_in_blocks');
 
-const blockHeaderByteLength = 80;
 const closeHeight = 100;
 
 const makeTx = ({id, outputs}) => {
@@ -34,11 +33,7 @@ const closeTxId = idForTransaction({transaction: closeTx}).id;
 const otherTxId = idForTransaction({transaction: otherTx}).id;
 
 // Make a hex encoded block out of raw transactions
-const makeBlock = txs => Buffer.concat([
-  Buffer.alloc(blockHeaderByteLength),
-  numberAsCompactInt({number: txs.length}).encoded,
-  ...txs.map(tx => Buffer.from(tx, 'hex')),
-]).toString('hex');
+const makeBlock = txs => blockWithTransactions({transactions: txs}).block;
 
 // Make an LND that returns the same block for any height
 const makeLnd = ({block, blocks, err}) => {

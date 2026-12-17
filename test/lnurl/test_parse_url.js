@@ -7,6 +7,7 @@ const parseUrl = require('./../../lnurl/parse_url');
 
 const bech32CharLimit = 2000;
 const {canParse} = URL;
+const insecureUrl = 'http://example.com/lnurl';
 const serviceUrl = 'https://example.com/lnurl';
 const unparseableDomain = 'unparseable.example';
 const wordsFor = url => bech32.toWords(Buffer.from(url, 'utf8'));
@@ -18,6 +19,7 @@ const standInCanParse = n => !n.includes(unparseableDomain) && canParse(n);
 const lnurl = bech32.encode('lnurl', wordsFor(serviceUrl), bech32CharLimit);
 const notLnurl = bech32.encode('lnbc', wordsFor(serviceUrl), bech32CharLimit);
 const notUrl = bech32.encode('lnurl', wordsFor('not a url'), bech32CharLimit);
+const plain = bech32.encode('lnurl', wordsFor(insecureUrl), bech32CharLimit);
 
 // Make arguments to parse the lightning address of alice
 const makeArgs = overrides => {
@@ -96,6 +98,11 @@ const tests = [
     args: makeArgs({url: notUrl}),
     description: 'A lnurl has to hold a valid URL',
     error: 'ExpectedValidUrlInLnurl',
+  },
+  {
+    args: makeArgs({url: plain}),
+    description: 'A lnurl has to hold a https URL',
+    error: 'ExpectedHttpsUrlInLnurl',
   },
 ];
 

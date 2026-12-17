@@ -2,13 +2,18 @@ const {deepEqual} = require('node:assert').strict;
 const {rejects} = require('node:assert').strict;
 const test = require('node:test');
 
+const {formatTokens} = require('ln-sync');
+
 // Charts segment by local days, so the fixture days are checked in UTC
 process.env.TZ = 'UTC';
 
 const {chanInfoResponse} = require('./../fixtures');
+const {feeRateHeading} = require('./../../routing/constants');
+const {feeRateTotalsHeading} = require('./../../routing/constants');
 const {getFeesChart} = require('./../../routing');
 const {getInfoResponse} = require('./../fixtures');
 const {getNodeInfoResponse} = require('./../fixtures');
+const {listChannelsResponse} = require('./../fixtures');
 const {versionInfoResponse} = require('./../fixtures');
 
 const fs = {getFile: ({}, cbk) => cbk('err')};
@@ -95,6 +100,23 @@ const noAliasLnds = [{
   },
 }];
 
+// A node that forwarded out over a private channel with the peer
+const privateLnds = [{
+  default: {
+    ...fiatLnds[0].default,
+    getNodeInfo: noAliasLnds[0].default.getNodeInfo,
+    listChannels: ({}, cbk) => cbk(null, {
+      channels: [{
+        ...listChannelsResponse.channels[0],
+        chan_id: '2',
+        private: true,
+        remote_pubkey: Buffer.alloc(33).toString('hex'),
+      }],
+    }),
+  },
+  version: fiatLnds[0].version,
+}];
+
 // The week of the forward, which is charted over dates
 const forwardWeek = {
   days: undefined,
@@ -106,12 +128,21 @@ const forwardWeek = {
 
 const peer = Buffer.alloc(33).toString('hex');
 
+// The fee rate of the forward in the week, 1 BTC paid to forward 2 BTC
+const rate = '500000 (50.00%)';
+
+// The 2 BTC amount has colors when colors are on, like in a terminal
+const amount = formatTokens({tokens: 200000000}).display;
+
 // The chart data as a string, and whether there is a description
-const summary = ({data, description, title}) => ({
+const summary = ({data, description, rows, rows_summary, title}) => ({
+  rows,
   title,
   data: data.join(','),
   is_described: !!description,
+  totals: rows_summary,
 });
+
 
 const makeArgs = overrides => {
   const args = {fs, lnds, days: 7};
@@ -125,7 +156,9 @@ const makeExpected = overrides => {
   const expected = {
     data: '0,0,0,0,0,0,0',
     is_described: true,
+    rows: undefined,
     title: 'Routing fees earned',
+    totals: undefined,
   };
 
   Object.keys(overrides).forEach(k => expected[k] = overrides[k]);
@@ -138,6 +171,11 @@ const tests = [
     args: makeArgs({days: 1, lnds: undefined}),
     description: 'LND is required to get fees chart',
     error: [400, 'ExpectedLndToGetFeesChart'],
+  },
+  {
+    args: makeArgs({days: [3, 5]}),
+    description: 'A days count that is given more than once is rejected',
+    error: [400, 'ExpectedSingleDaysCountToGetFeesChart'],
   },
   {
     args: makeArgs({days: 1}),
@@ -183,6 +221,53 @@ const tests = [
     expected: makeExpected({
       data: '0,0,42775.74,0,0,0,0',
       title: 'Routing fees earned (USD)',
+    }),
+  },
+  {
+    args: makeArgs({...forwardWeek, is_by_rate: true}),
+    description: 'Forwards are returned in rows by the fee rate paid',
+    expected: makeExpected({
+      data: '0,0,100000000,0,0,0,0',
+      rows: [
+        feeRateHeading,
+        ['500000', rate, rate, amount, '1.00000000', '1'],
+      ],
+      totals: [
+        feeRateTotalsHeading,
+        [rate, rate, amount, '1.00000000', '1'],
+      ],
+    }),
+  },
+  {
+    args: makeArgs({...forwardWeek, is_by_rate: true, is_fiat: true}),
+    description: 'Rows by the fee rate paid are returned in fiat',
+    expected: makeExpected({
+      data: '0,0,42775.74,0,0,0,0',
+      rows: [
+        feeRateHeading,
+        ['500000', rate, rate, '85551.48 USD', '42775.74 USD', '1'],
+      ],
+      title: 'Routing fees earned (USD)',
+      totals: [
+        feeRateTotalsHeading,
+        [rate, rate, '85551.48 USD', '42775.74 USD', '1'],
+      ],
+    }),
+  },
+  {
+    args: makeArgs({is_by_rate: true}),
+    description: 'No forwards return only the headings of the rate rows',
+    expected: makeExpected({
+      rows: [feeRateHeading],
+      totals: [feeRateTotalsHeading, ['', '', ' ', '0.00000000', '0']],
+    }),
+  },
+  {
+    args: makeArgs({...forwardWeek, lnds: privateLnds, via: peer}),
+    description: 'A forward over a private channel with a peer is counted',
+    expected: makeExpected({
+      data: '0,0,100000000,0,0,0,0',
+      title: `Routing fees earned via ${peer}`,
     }),
   },
   {

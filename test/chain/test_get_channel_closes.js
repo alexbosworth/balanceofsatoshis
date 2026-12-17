@@ -5,18 +5,17 @@ const {rejects} = require('node:assert').strict;
 const test = require('node:test');
 
 const {idForTransaction} = require('@alexbosworth/blockchain');
-const {numberAsCompactInt} = require('@alexbosworth/blockchain');
 const {p2wshOutputScript} = require('@alexbosworth/blockchain');
 const {scriptElementsAsScript} = require('@alexbosworth/blockchain');
 const {transactionFromComponents} = require('@alexbosworth/blockchain');
 
 const {getChannelCloses} = require('./../../chain');
+const {blockWithTransactions} = require('./../fixtures');
 const {getNodeInfoResponse} = require('./../fixtures');
 const {pendingChannelsResponse} = require('./../fixtures');
 
 const anchorFundingTxId = Buffer.alloc(32, 16).toString('hex');
 const anchorSweepTxId = Buffer.alloc(32, 10).toString('hex');
-const blockHeaderByteLength = 80;
 const capacity = 100000;
 const coopFundingTxId = Buffer.alloc(32, 1).toString('hex');
 const currentHeight = 1000;
@@ -60,11 +59,7 @@ const fundingWitness = [
 ];
 
 // Make a hex encoded block out of raw transactions
-const makeBlock = txs => Buffer.concat([
-  Buffer.alloc(blockHeaderByteLength),
-  numberAsCompactInt({number: txs.length}).encoded,
-  ...txs.map(tx => Buffer.from(tx, 'hex')),
-]).toString('hex');
+const makeBlock = txs => blockWithTransactions({transactions: txs}).block;
 
 // Make a hex encoded segwit transaction
 const makeTx = ({inputs, outputs}) => {

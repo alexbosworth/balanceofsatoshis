@@ -5,7 +5,9 @@ const {getNodeAlias} = require('ln-sync');
 const moment = require('moment');
 const {returnResult} = require('asyncjs-util');
 
+const feeRateRows = require('./fee_rate_rows');
 const feesForSegment = require('./fees_for_segment');
+const forwardsByRate = require('./forwards_by_rate');
 const {getFiatRates} = require('./../balances');
 const {getTags} = require('./../tags');
 const getForwards = require('./get_forwards');
@@ -22,11 +24,13 @@ const hoursCount = (a, b) => moment(a).diff(b, 'hours') + 1;
 const hoursPerDay = 24;
 const {isArray} = Array;
 const isDate = n => /^\d{4}(-(0[1-9]|1[0-2]))?(-(0[1-9]|[12][0-9]|3[01]))?$/.test(n);
+const {isInteger} = Number;
 const minChartDays = 4;
 const maxChartDays = 90;
 const {now} = Date;
 const parseDate = n => Date.parse(n);
 const tokensAsBigUnit = tokens => (tokens / 1e8).toFixed(8);
+const tokensAsMtokens = tokens => (BigInt(tokens) * BigInt(1e3)).toString();
 
 /** Get data for fees chart
 
@@ -39,6 +43,7 @@ const tokensAsBigUnit = tokens => (tokens / 1e8).toFixed(8);
       [renameFile]: <Rename File Function> (from, to, cbk) => {}
       [writeFile]: <Write File Contents Function> (path, contents, cbk) => {}
     }
+    [is_by_rate]: <Return Rows of Forwards Grouped By Fee Rate Paid Bool>
     is_count: <Return Only Count of Forwards Bool>
     [is_fiat]: <Value Amounts in Fiat Bool>
     [is_forwarded]: <Return Amount Forwarded Bool>
@@ -52,6 +57,8 @@ const tokensAsBigUnit = tokens => (tokens / 1e8).toFixed(8);
   {
     data: [<Earned Fee Tokens or Fiat Amount Number>]
     description: <Chart Description String>
+    [rows]: [[<Fee Rate Table Cell String>]]
+    [rows_summary]: [[<Fee Rate Totals Table Cell String>]]
     title: <Chart Title String>
   }
 */
@@ -74,6 +81,11 @@ module.exports = (args, cbk) => {
 
         if (!!args.is_count && !!args.is_fiat) {
           return cbk([400, 'ExpectedEitherCountOrFiatForFeesChart']);
+        }
+
+        // A days option that is given more than once is not a number
+        if (args.days !== undefined && !isInteger(args.days)) {
+          return cbk([400, 'ExpectedSingleDaysCountToGetFeesChart']);
         }
 
         // Exit early when there is no end date and no start date
@@ -228,12 +240,15 @@ module.exports = (args, cbk) => {
       // Get forwards
       getForwards: ['start', 'end', 'via', ({start, end, via}, cbk) => {
         return asyncMap(args.lnds, (lnd, cbk) => {
+          // A fee rate is charged on the way out, so grouped by rate the
+          // forwards via a peer are those that went out through the peer
           return getForwards({
             lnd,
             via,
-            after: asDate(start), 
+            after: asDate(start),
             before: asDate(end),
-          }, 
+            is_outbound: args.is_by_rate,
+          },
           cbk);
         },
         cbk);
@@ -277,6 +292,37 @@ module.exports = (args, cbk) => {
             fee: fiatOfMtokens(cents, forward.fee_mtokens),
             tokens: fiatOfTokens(cents, forward.tokens),
           };
+        }));
+      }],
+
+      // Rows of the forwards grouped by the fee rate that they paid
+      byRate: [
+        'forwards',
+        'getRates',
+        'valued',
+        ({forwards, getRates, valued}, cbk) =>
+      {
+        // Exit early when not grouping the forwards by fee rate
+        if (!args.is_by_rate) {
+          return cbk(null, {});
+        }
+
+        // The rate comes from the millitokens, the totals can be in fiat
+        const rated = forwardsByRate({
+          forwards: forwards.map((forward, i) => ({
+            fee: valued[i].fee,
+            fee_mtokens: forward.fee_mtokens,
+            mtokens: forward.mtokens || tokensAsMtokens(forward.tokens),
+            tokens: valued[i].tokens,
+          })),
+        });
+
+        const fiat = !!getRates ? getRates.fiat : undefined;
+
+        return cbk(null, feeRateRows({
+          fiat,
+          groups: rated.groups,
+          median_rate: rated.median_rate,
         }));
       }],
 
@@ -408,11 +454,23 @@ module.exports = (args, cbk) => {
 
       // Forwarding activity
       data: [
+        'byRate',
         'description',
         'sum',
         'title',
-        ({description, sum, title}, cbk) =>
+        ({byRate, description, sum, title}, cbk) =>
       {
+        // Exit early when returning a table of the fee rates paid
+        if (!!args.is_by_rate) {
+          return cbk(null, {
+            description,
+            title,
+            data: sum.fees,
+            rows: byRate.rows,
+            rows_summary: byRate.summary,
+          });
+        }
+
         if (!!args.is_count) {
           return cbk(null, {description, title, data: sum.count});
         }

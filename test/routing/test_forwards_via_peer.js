@@ -22,6 +22,22 @@ const tests = [
       forwards: [{incoming_channel: '1x1x1'}, {outgoing_channel: '2x2x2'}],
     },
   },
+  {
+    args: {
+      closed_channels: [],
+      forwards: [
+        {incoming_channel: '1x1x1'},
+        {outgoing_channel: '2x2x2'},
+        {incoming_channel: '3x3x3'},
+      ],
+      is_outbound: true,
+      private_channels: [{id: '1x1x1', partner_public_key: 'a'}],
+      public_channels: [{id: '2x2x2'}],
+      via: 'a',
+    },
+    description: 'Only forwards out through the peer are filtered for',
+    expected: {forwards: [{outgoing_channel: '2x2x2'}]},
+  },
 ];
 
 tests.forEach(({args, description, error, expected}) => {

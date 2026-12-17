@@ -8,6 +8,7 @@ const test = require('node:test');
 
 const asyncRetry = require('async/retry');
 const {createSupportOffer} = require('paid-services');
+const {createTradeOffer} = require('paid-services');
 const {parseOffer} = require('invoices');
 const {pointFromScalar} = require('tiny-secp256k1');
 const qrcode = require('qrcode-terminal');
@@ -25,6 +26,7 @@ const interval = 10;
 const issuerKeyIndex = 1;
 const messagesEnded = [503, 'NetworkMessagesSubscriptionEnded'];
 const relayFeature = {39: {is_known: true, is_required: false, name: 'msgs'}};
+const request = () => {};
 const signature = Buffer.alloc(64);
 const times = 100;
 const unsupported = {details: 'unknown method SubscribeOnionMessages'};
@@ -85,6 +87,11 @@ const makeLnd = ({messages, peer, seed, signed}) => {
           channels: [{...channel, private: true, remote_pubkey: peer}],
         });
       },
+      listInvoices: ({}, cbk) => cbk(null, {
+        first_index_offset: '0',
+        invoices: [],
+        last_index_offset: '0',
+      }),
       listPeers: ({}, cbk) => cbk(null, {
         peers: [{...connected, features: relayFeature, pub_key: peer}],
       }),
@@ -141,12 +148,12 @@ const waitFor = condition => {
 
 const tests = [
   {
-    args: {logger: makeLogger().logger},
+    args: {request, logger: makeLogger().logger},
     description: 'An LND is required to run a server',
     error: [400, 'ExpectedAuthenticatedLndToRunServer'],
   },
   {
-    args: {lnd: makeLnd({seed: 'node'})},
+    args: {request, lnd: makeLnd({seed: 'node'})},
     description: 'A logger is required to run a server',
     error: [400, 'ExpectedWinstonLoggerToRunServer'],
   },
@@ -155,9 +162,25 @@ const tests = [
       lnd: makeLnd({seed: 'node'}),
       logger: makeLogger().logger,
       record: 'record',
+      request,
     },
     description: 'A service record is hex',
     error: [400, 'ExpectedHexServiceRecordToResumeService'],
+  },
+  {
+    args: {lnd: makeLnd({seed: 'node'}), logger: makeLogger().logger},
+    description: 'A request function is required to run a server',
+    error: [400, 'ExpectedRequestFunctionToRunServer'],
+  },
+  {
+    args: {
+      request,
+      lnd: makeLnd({seed: 'node'}),
+      logger: makeLogger().logger,
+      record: '00',
+    },
+    description: 'A record is a service record',
+    error: [400, 'ExpectedServiceRecordToRunServer'],
   },
 ];
 
@@ -176,7 +199,7 @@ test('A failure to make a support offer is returned', async () => {
   lnd.wallet.deriveNextKey = ({}, cbk) => cbk('err');
 
   await rejects(
-    runServer({lnd, logger}),
+    runServer({lnd, logger, request}),
     [503, 'UnexpectedErrGettingPublicKeyFromSeed'],
     'Got error making support offer'
   );
@@ -194,6 +217,7 @@ test('A new support offer is made and run until it ends', async () => {
 
   const running = runServer({
     logger,
+    request,
     lnd: makeLnd({messages, signed, seed: 'node'}),
   });
 
@@ -236,6 +260,7 @@ test('A private node starts the offer path at a public peer', async () => {
 
   const running = runServer({
     logger,
+    request,
     lnd: makeLnd({messages, peer, signed, seed: 'node'}),
   });
 
@@ -261,6 +286,7 @@ test('A QR code of the offer is shown when asked for', async () => {
 
   const running = runServer({
     logger,
+    request,
     is_including_qr: true,
     lnd: makeLnd({messages, seed: 'node'}),
   });
@@ -294,7 +320,7 @@ test('A support offer is resumed from its service record', async () => {
 
   const {offer, record} = await createSupportOffer({lnd});
 
-  const running = runServer({lnd, logger, record});
+  const running = runServer({lnd, logger, record, request});
 
   // The offer is shown once the support record is checked
   await waitFor(() => !!info.length);
@@ -328,7 +354,12 @@ test('A support offer of another node is not resumed', async () => {
   const {record} = await createSupportOffer({lnd: makeLnd({seed: 'other'})});
 
   await rejects(
-    runServer({logger, record, lnd: makeLnd({signed, seed: 'node'})}),
+    runServer({
+      logger,
+      record,
+      request,
+      lnd: makeLnd({signed, seed: 'node'}),
+    }),
     ended,
     'The server stops when the service ends'
   );
@@ -341,6 +372,62 @@ test('A support offer of another node is not resumed', async () => {
 
   deepEqual(info, [], 'No offer is shown for a record of another node');
   deepEqual(signed, [], 'Nothing is signed for another node');
+
+  return;
+});
+
+test('An open trade is served from its service record', async () => {
+  const {errors, info, logger} = makeLogger();
+  const messages = makeStream();
+
+  const lnd = makeLnd({messages, seed: 'node'});
+
+  const {offer, record} = await createTradeOffer({
+    lnd,
+    description: 'description',
+    mtokens: '1000',
+    secrets: [{secret: 'secret'}],
+  });
+
+  const running = runServer({lnd, logger, record, request});
+
+  // The offer is shown right away, and what is for sale once it is known
+  await waitFor(() => info.some(n => !!n.for_sale));
+
+  deepEqual(errors, [], 'No errors serving an open trade');
+
+  const shown = info.filter(n => !!n.offer).map(n => n.offer);
+  const [forSale] = info.filter(n => !!n.for_sale).map(n => n.for_sale);
+
+  deepEqual(shown, [offer], 'The trade offer is shown');
+  equal(forSale, '1 secret at 0.00000001 each', 'Got what is for sale');
+
+  endService({messages});
+
+  await rejects(running, messagesEnded, 'Serving stops when messages end');
+
+  return;
+});
+
+test('A QR code is not shown for an open trade', async () => {
+  const {errors, info, logger} = makeLogger();
+  const lnd = makeLnd({seed: 'node'});
+
+  const {record} = await createTradeOffer({
+    lnd,
+    description: 'description',
+    mtokens: '1000',
+    secrets: [{secret: 'secret'}],
+  });
+
+  await rejects(
+    runServer({lnd, logger, record, request, is_including_qr: true}),
+    [400, 'QrCodeIsNotSupportedForTradeServiceRecord'],
+    'A trade is not served with a QR code'
+  );
+
+  deepEqual(errors, [], 'No service errors when not serving');
+  deepEqual(info, [], 'Nothing is shown when not serving');
 
   return;
 });

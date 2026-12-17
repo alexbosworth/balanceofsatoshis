@@ -8,7 +8,6 @@ const {getInvoice} = require('ln-service');
 const {getNode} = require('ln-service');
 const {getWalletInfo} = require('ln-service');
 const {parsePaymentRequest} = require('ln-service');
-const {setupChannel} = require('ln-docker-daemons');
 const {spawnLightningCluster} = require('ln-docker-daemons');
 
 const {createInvoice} = require('./../../offchain');
@@ -16,6 +15,8 @@ const {pay} = require('./../../network');
 const {probe} = require('./../../network');
 
 const blindedPathsFeatureBit = 262;
+const blindingBits = [24, 25];
+const capacity = 1e6;
 const interval = 1000;
 const introductionNode = 'introduction_node';
 const log = () => {};
@@ -27,16 +28,12 @@ const tokens = 100000;
 
 // Probing and paying an invoice with a selected blinded path should succeed
 test(`Probe and pay to an encrypted hints invoice`, async () => {
-  const {kill, nodes} = await spawnLightningCluster({size});
+  // The channels are opened with the cluster: Alice -> Bob -> Carol -> Dave
+  const {kill, nodes} = await spawnLightningCluster({capacity, size});
 
   const [alice, bob, carol, dave] = nodes;
 
   try {
-    // Alice -> Bob -> Carol -> Dave
-    await setupChannel({generate: alice.generate, lnd: alice.lnd, to: bob});
-    await setupChannel({generate: bob.generate, lnd: bob.lnd, to: carol});
-    await setupChannel({generate: carol.generate, lnd: carol.lnd, to: dave});
-
     // Wait for the graph to be synced at the payer and at the receiver
     await asyncRetry({interval, times}, async () => {
       await asyncEach([alice, dave], async ({lnd}) => {
@@ -51,6 +48,22 @@ test(`Probe and pay to an encrypted hints invoice`, async () => {
 
         if (channels.length !== 2) {
           throw new Error('WaitingForCarolChannelsInGraph');
+        }
+
+        // A hop is only offered with the policies of its channel known
+        if (channels.some(n => n.policies.some(n => !n.cltv_delta))) {
+          throw new Error('WaitingForCarolChannelPoliciesInGraph');
+        }
+
+        const {features} = await getNode({
+          lnd,
+          is_omitting_channels: true,
+          public_key: bob.id,
+        });
+
+        // A hop is only offered when its node says it relays blinded paths
+        if (!features.some(n => blindingBits.includes(n.bit))) {
+          throw new Error('WaitingForBobFeaturesInGraph');
         }
       });
     });

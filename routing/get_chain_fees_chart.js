@@ -21,6 +21,7 @@ const formatFiat = (amount, fiat) => `${amount.toFixed(2)} ${fiat}`;
 const hoursCount = (a, b) => moment(a).diff(b, 'hours') + 1;
 const hoursPerDay = 24;
 const {isArray} = Array;
+const {isInteger} = Number;
 const minChartDays = 4;
 const maxChartDays = 90;
 const {now} = Date;
@@ -58,6 +59,11 @@ module.exports = (args, cbk) => {
       validate: cbk => {
         if (!isArray(args.lnds) || !args.lnds.length) {
           return cbk([400, 'ExpectedLndToGetChainFeesChart']);
+        }
+
+        // A days option that is given more than once is not a number
+        if (args.days !== undefined && !isInteger(args.days)) {
+          return cbk([400, 'ExpectedSingleDaysCountToGetChainFeesChart']);
         }
 
         // Exit early when there is no end date and no start date

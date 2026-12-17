@@ -368,6 +368,11 @@ prog
   .command('chart-fees-earned', 'Get a chart of earned routing fees')
   .argument('[via]', 'Routing fees earned via a specified node or tag')
   .help('Show the routing fees earned')
+  .help('--by-rate shows a table of forwards grouped by the fee rate paid')
+  .help('--by-rate with a peer or tag shows what went out through it')
+  .help('--by-rate rows are the rates that most of the amount paid')
+  .help('--by-rate adds up forwards at other rates as Other')
+  .option('--by-rate', 'Show a table of forwards by fee rate paid')
   .option('--count', 'Show count of forwards instead of fees earned')
   .option('--days <days>', 'Chart fees over the past number of days', INT)
   .option('--end <end_date>', 'End date for chart as YYYY-MM-DD', STRING)
@@ -377,6 +382,11 @@ prog
   .option('--start <start_date>', 'Start date for chart as YYYY-MM-DD', STRING)
   .action((args, options, logger) => {
     return new Promise(async (resolve, reject) => {
+      const returns = {logger, reject, resolve};
+
+      const chart = responses.returnChart({...returns, data: 'data'});
+      const table = responses.returnObject({...returns, table: 'rows'});
+
       try {
         return routing.getFeesChart({
           logger,
@@ -388,6 +398,7 @@ prog
             makeDirectory: mkdir,
             renameFile: rename,
           },
+          is_by_rate: options.byRate,
           is_count: options.count,
           is_fiat: options.fiat,
           is_forwarded: options.forwarded,
@@ -395,7 +406,7 @@ prog
           start_date: options.start,
           via: args.via || undefined,
         },
-        responses.returnChart({logger, reject, resolve, data: 'data'}));
+        !!options.byRate ? table : chart);
       } catch (err) {
         return logger.error({err}) && reject();
       }
@@ -406,6 +417,10 @@ prog
   .command('chart-fees-paid', 'Get a chart of paid routing fees')
   .help('Show the routing fees paid to forwarding nodes')
   .help('--rebalances can return results much more quickly')
+  .help('--by-rate shows a table of payments grouped by the fee rate paid')
+  .help('--by-rate rows are the rates that most of the amount paid')
+  .help('--by-rate adds up payments at other rates as Other')
+  .option('--by-rate', 'Show a table of payments by fee rate paid')
   .option('--days <days>', 'Chart fees over the past number of days', INT)
   .option('--end <end_date>', 'End date for chart as YYYY-MM-DD', STRING)
   .option('--fiat', 'Show fees in USD, valued like accounting')
@@ -425,6 +440,7 @@ prog
 
       const asTable = responses.returnObject({logger, reject, resolve, table});
       const chart = responses.returnChart({data, logger, reject, resolve});
+      const isRows = [options.byRate, options.mostFees, options.mostForwarded];
 
       try {
         return routing.getFeesPaid({
@@ -438,6 +454,7 @@ prog
             renameFile: rename,
           },
           in: options.in,
+          is_by_rate: options.byRate,
           is_fiat: options.fiat,
           is_most_fees_table: options.mostFees,
           is_most_forwarded_table: options.mostForwarded,
@@ -448,7 +465,7 @@ prog
           out: options.out,
           start_date: options.start,
         },
-        (options.mostFees || options.mostForwarded) ? asTable : chart);
+        !!isRows.filter(n => !!n).length ? asTable : chart);
       } catch (err) {
         return logger.error({err}) && reject();
       }
@@ -811,6 +828,7 @@ prog
   .command('forwards', 'Show recent forwarding earnings')
   .help('Peers where routing has taken place from inbound and outbound sides')
   .help('Sorts: earned_in/earned_out/earned_total/inbound/liquidity/outbound')
+  .help('Liquidity is highlighted by the amount over the channel reserve')
   .option('--complete', 'Show complete set of records in non table view')
   .option('--days <days>', 'Number of past days to evaluate', INT)
   .option('--in <from>', 'Forwards that originated from a specific peer')
@@ -1075,8 +1093,10 @@ prog
   .help('Amount can take m/k variables: 5*m for 5 million, 250*k = 0.0025')
   .help('Fiat conversion is supported in amount, N*USD or N*EUR')
   .help(`Fiat rate providers: ${priceProviders.join(', ')}`)
-  .help('--virtual invoices cannot be used with payers who probe before pay')
   .help('Only one --virtual invoice can be active at a time')
+  .help('--virtual invoices are paid in one part, parts of payments fail')
+  .help('--virtual payments need the final CLTV delta of blocks to settle')
+  .help('--virtual invoices fail payments that do not pay --virtual-fee-rate')
   .help('--reject-on-amount-increase can only be used with --virtual invoices')
   .help('--encrypted-hints hides the node with blinded paths, needs an amount')
   .help('--encrypted-hints with --select-hints picks the path outwards by hop')
@@ -1540,6 +1560,7 @@ prog
   .help('Icons: 🤢 often d/c, 💸 active HTLC, 💀 d/c, 🌚 private')
   .help('Icons: 🧊 delayed coop close, ⏳ pending channel, 🚫 in disabled')
   .help('Icons: 🦐 limited max htlc')
+  .help('Liquidity is highlighted by the amount over the channel reserve')
   .help('Filters can take formula expressions to limit results')
   .help('Filter variable AGE: "age > 144 * 7" for peers older than a week')
   .help('Filter variable BLOCKS_SINCE_LAST_CHANNEL: blocks since recent open')
@@ -1903,6 +1924,7 @@ prog
   // Run a server of paid services
   .command('server', 'Run a server of paid services')
   .help('Makes a new service, or resumes one from its service record')
+  .help('A trade-secret service record sells its secrets until they are sold')
   .help('Requires LND with support for onion messages')
   .argument('[service_record]', 'Service record to resume a service', hexMatch)
   .option('--node <node_name>', 'Saved node to run the server on')
@@ -1915,6 +1937,7 @@ prog
           is_including_qr: !!options.qr || undefined,
           lnd: (await lndForNode(logger, options.node)).lnd,
           record: args.serviceRecord,
+          request: commands.simpleRequest,
         },
         responses.returnObject({logger, reject, resolve}));
       } catch (err) {
@@ -2070,6 +2093,8 @@ prog
   .help('--out-filter vars: OUTBOUND_LIQUIDITY/PENDING_PAYMENTS')
   .help('--out-filter vars: INBOUND_BASE_FEE/INBOUND_FEE_RATE')
   .help('--max-deposit is not applied to the --recovery of a swap')
+  .help('--recovery shows unpaid requests to pay by hand')
+  .help('--recovery of a peer swap code pays a missing deposit of any amount')
   .option('--address <out_address>', 'Out chain address to send funds out to')
   .option('--amount <amount>', 'Amount to increase inbound', STRING, '500*k')
   .option('--api-key <api_key>', 'Pre-paid API key to use')
@@ -2194,10 +2219,11 @@ prog
 
   // Trade a secret payload
   .command('trade-secret', 'Trade a secret with someone')
-  .help('Create or view a trade')
+  .help('Buy a secret, sell a secret, or manage a trade that is for sale')
   .help('Example: purchase/sell an invite link to a private group')
   .help('Example: purchase/sell a link to a file')
-  .help('Example: buy/sell channels (experimental)')
+  .help('Open trades sell with a trade offer, Manage Trade serves them')
+  .help('A service record of a trade can also be served with bos server')
   .option('--node <name>', 'Saved node to use for trade')
   .action((args, options, logger) => {
     return new Promise(async (resolve, reject) => {

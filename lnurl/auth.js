@@ -16,6 +16,7 @@ const errorStatus = 'ERROR';
 const knownActions = ['auth', 'link', 'login', 'register'];
 const okStatus = 'OK';
 const prefix = 'lnurl';
+const timeoutMs = 1000 * 60;
 const tlsProtocol = 'https:';
 const lud13AuthPhrase = 'DO NOT EVER SIGN THIS TEXT WITH YOUR PRIVATE KEYS! IT IS ONLY USED FOR DERIVATION OF LNURL-AUTH HASHING-KEY, DISCLOSING ITS SIGNATURE WILL COMPROMISE YOUR LNURL-AUTH IDENTITY AND MAY LEAD TO LOSS OF FUNDS!';
 const wordsAsUtf8 = n => Buffer.from(bech32.fromWords(n)).toString('utf8');
@@ -148,6 +149,7 @@ module.exports = (args, cbk) => {
         return args.request({
           json: true,
           qs: {key: sign.public_key, sig: sign.signature},
+          timeout: timeoutMs,
           url: parse.url,
         },
         (err, r, json) => {

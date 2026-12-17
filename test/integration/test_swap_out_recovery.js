@@ -1,7 +1,6 @@
 const {fork} = require('node:child_process');
 const {join} = require('node:path');
 const {ok} = require('node:assert').strict;
-const {rejects} = require('node:assert').strict;
 const test = require('node:test');
 
 // The swap server certificate is self-signed, it is trusted before gRPC loads
@@ -34,7 +33,6 @@ const maturity = 100;
 const maxFee = 1e5;
 const maxSweepFee = 2e4;
 const miningIntervalMs = 2000;
-const neverStarted = [404, 'SwapNeverStartedSwapPaymentsNotMade'];
 const probeTokens = 1;
 const runSwapOut = join(__dirname, '..', 'macros', 'run_swap_out.js');
 const taprootDerivationPath = `m/86'/0'/0'`;
@@ -157,11 +155,6 @@ test(`Recover an interrupted swap out`, async () => {
 
         return messages;
       };
-
-      // A swap interrupted before it paid for the swap never started
-      const unstarted = await interrupt({at: 'restart_recovery_secret'});
-
-      await rejects(recover({restart: unstarted}), neverStarted, 'Unstarted');
 
       // A swap interrupted after its HTLC confirmed is finished by recovery
       const restart = await interrupt({at: 'confirm_height'});

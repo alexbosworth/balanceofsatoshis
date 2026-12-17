@@ -7,31 +7,30 @@ const {getClosedChannels} = require('ln-service');
 const {getForwards} = require('ln-service');
 const {getHeight} = require('ln-service');
 const {getPendingChannels} = require('ln-service');
-const {getNode} = require('ln-service');
 const {getNodeAlias} = require('ln-sync');
 const {returnResult} = require('asyncjs-util');
 const size = require('window-size');
 
 const {chartAliasForPeer} = require('./../display');
+const {formatLiquidity} = require('./../display');
 const {getIcons} = require('./../display');
 const isRelevantForward = require('./is_relevant_forward');
 const isRelevantSource = require('./is_relevant_source');
-const {lndCredentials} = require('./../lnd');
 
 const {isArray} = Array;
 const lastTime = times => !times.length ? null : new Date(max(...times));
 const limit = 99999;
 const {max} = Math;
-const {min} = Math;
 const msPerDay = 1000 * 60 * 60 * 24;
 const notNull = array => array.filter(n => n !== null);
 const {now} = Date;
 const numDays = 1;
+const overReserve = (n, reserve) => Math.max(0, n - (reserve || 0));
 const {parse} = Date;
 const sort = (a, b) => a > b ? 1 : ((b > a) ? -1 : 0);
 const sortsForEarning = ['earned_in', 'earned_out', 'earned_total'];
 const sortsForCapital = ['inbound', 'liquidity', 'outbound'];
-const tokensAsBigTokens = tokens => !!tokens ? (tokens / 1e8).toFixed(8) : '';
+const sumOf = arr => arr.reduce((sum, n) => sum + n, Number());
 const uniq = arr => Array.from(new Set(arr));
 const wideSizeCols = 155;
 
@@ -338,7 +337,27 @@ module.exports = (args, cbk) => {
             return !!args.tags.find(tag => node.aliases.includes(tag));
           });
 
-        return cbk(null, {peers: sorted});
+        const opening = getPending.pending_channels.filter(n => n.is_opening);
+
+        // What can move with a peer is what is over the reserve of each
+        // channel. This is for the colors of the table: it is kept out of
+        // the peers that are returned
+        const usable = sorted.map(peer => {
+          const held = [].concat(channels).concat(opening)
+            .filter(n => n.partner_public_key === peer.public_key);
+
+          const inbound = held.filter(n => !!n.remote_balance).map(channel => {
+            return overReserve(channel.remote_balance, channel.remote_reserve);
+          });
+
+          const outbound = held.filter(n => !!n.local_balance).map(channel => {
+            return overReserve(channel.local_balance, channel.local_reserve);
+          });
+
+          return {inbound: sumOf(inbound), outbound: sumOf(outbound)};
+        });
+
+        return cbk(null, {usable, peers: sorted});
       }],
 
       // Final forwards table
@@ -360,7 +379,7 @@ module.exports = (args, cbk) => {
               'Outbound',
               !!isWideSize ? 'Public Key' : null,
             ]).map(n => !args.is_monochrome ? bold(n) : n)])
-            .concat(forwards.peers.map(peer => {
+            .concat(forwards.peers.map((peer, i) => {
               return notNull([
                 chartAliasForPeer({
                   alias: peer.alias,
@@ -380,13 +399,15 @@ module.exports = (args, cbk) => {
                   is_monochrome: args.is_monochrome,
                   tokens: peer.earned_outbound_fees,
                 }).display,
-                formatTokens({
+                formatLiquidity({
                   is_monochrome: args.is_monochrome,
                   tokens: peer.liquidity_inbound,
+                  usable: forwards.usable[i].inbound,
                 }).display,
-                formatTokens({
+                formatLiquidity({
                   is_monochrome: args.is_monochrome,
                   tokens: peer.liquidity_outbound,
+                  usable: forwards.usable[i].outbound,
                 }).display,
                 !!isWideSize ? peer.public_key : null,
               ]);

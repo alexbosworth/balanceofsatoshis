@@ -2,9 +2,13 @@ const {deepEqual} = require('node:assert').strict;
 const {rejects} = require('node:assert').strict;
 const test = require('node:test');
 
+const {formatTokens} = require('ln-sync');
+
 // Charts segment by local days, so the fixture days are checked in UTC
 process.env.TZ = 'UTC';
 
+const {feePaidHeading} = require('./../../routing/constants');
+const {feePaidTotalsHeading} = require('./../../routing/constants');
 const {getFeesPaid} = require('./../../routing');
 const {getInfoResponse} = require('./../fixtures');
 
@@ -87,6 +91,16 @@ const makeLnd = () => ({
   },
 });
 
+// The first hop of the payment, and the title of fees paid out through it
+const outKey = bufferAsHex(Buffer.alloc(33, 3));
+const outTitle = `Routing fees paid out ${outKey} ${outKey.substring(0, 8)}`;
+
+// The fee rate of the payment, a 1 BTC fee paid to send 2 BTC
+const rate = '500000 (50.00%)';
+
+// The 2 BTC amount has colors when colors are on, like in a terminal
+const amount = formatTokens({tokens: 200000000}).display;
+
 const makeArgs = overrides => {
   const args = {
     fs,
@@ -128,6 +142,68 @@ const tests = [
     args: makeArgs({is_fiat: true, is_most_forwarded_table: true}),
     description: 'The most forwarded table cannot be valued in fiat',
     error: [400, 'ExpectedChartNotForwardedTableForFiatFeesPaid'],
+  },
+  {
+    args: makeArgs({days: [3, 5], end_date: undefined, start_date: undefined}),
+    description: 'A days count that is given more than once is rejected',
+    error: [400, 'ExpectedSingleDaysCountToGetRoutingFeesPaid'],
+  },
+  {
+    args: makeArgs({is_by_rate: true, is_most_fees_table: true}),
+    description: 'Rows by fee rate cannot be the most fees table',
+    error: [400, 'ExpectedEitherRateRowsOrFeesTableForFeesPaid'],
+  },
+  {
+    args: makeArgs({is_by_rate: true, is_most_forwarded_table: true}),
+    description: 'Rows by fee rate cannot be the most forwarded table',
+    error: [400, 'ExpectedEitherRateRowsOrForwardedTableForPaid'],
+  },
+  {
+    args: makeArgs({is_by_rate: true}),
+    description: 'Payments are returned in rows by the fee rate paid',
+    expected: makeExpected({
+      rows: [
+        feePaidHeading,
+        ['500000', rate, rate, amount, '1.00000000', '1'],
+      ],
+      rows_summary: [
+        feePaidTotalsHeading,
+        [rate, rate, amount, '1.00000000', '1'],
+      ],
+    }),
+  },
+  {
+    args: makeArgs({is_by_rate: true, out: outKey}),
+    description: 'Rows by the fee rate paid are titled when out a peer',
+    expected: makeExpected({
+      rows: [
+        [outTitle, '', '', '', '', ''],
+        feePaidHeading,
+        ['500000', rate, rate, amount, '1.00000000', '1'],
+      ],
+      rows_summary: [
+        feePaidTotalsHeading,
+        [rate, rate, amount, '1.00000000', '1'],
+      ],
+      title: outTitle,
+    }),
+  },
+  {
+    args: makeArgs({is_by_rate: true, is_fiat: true}),
+    description: 'Rows by the fee rate paid are returned in fiat',
+    expected: makeExpected({
+      data: [0, 0, 42775.74, 0, 0, 0, 0],
+      description: 'Fees paid in 7 days from 01/01/2024 to 01/07/2024. Total: 42775.74 USD',
+      rows: [
+        feePaidHeading,
+        ['500000', rate, rate, '85551.48 USD', '42775.74 USD', '1'],
+      ],
+      rows_summary: [
+        feePaidTotalsHeading,
+        [rate, rate, '85551.48 USD', '42775.74 USD', '1'],
+      ],
+      title: 'Routing fees paid (USD)',
+    }),
   },
   {
     args: makeArgs({}),

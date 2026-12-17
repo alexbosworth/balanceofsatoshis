@@ -1,0 +1,32 @@
+{
+  "feePaidHeading": [
+    "Fee Rate (PPM)",
+    "Average",
+    "Median",
+    "Sent",
+    "Fees Paid",
+    "Count"
+  ],
+  "feePaidTotalsHeading": [
+    "Average",
+    "Median",
+    "Total Sent",
+    "Total Fees Paid",
+    "Count"
+  ],
+  "feeRateHeading": [
+    "Fee Rate (PPM)",
+    "Average",
+    "Median",
+    "Forwarded",
+    "Earned",
+    "Count"
+  ],
+  "feeRateTotalsHeading": [
+    "Average",
+    "Median",
+    "Total Forwarded",
+    "Total Earned",
+    "Count"
+  ]
+}

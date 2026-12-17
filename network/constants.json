@@ -3,6 +3,7 @@
     "disabled": "🚫"
   },
   "minStreamPaymentTokens": 100000,
+  "offerInvoiceTries": 3,
   "peerSortOptions": [
     "alias",
     "fee_earnings",

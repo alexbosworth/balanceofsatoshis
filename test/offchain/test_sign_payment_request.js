@@ -5,6 +5,7 @@ const test = require('node:test');
 
 const {parsePaymentRequest} = require('ln-service');
 const {paymentPathFromChannels} = require('bolt04');
+const {pointFromScalar} = require('tiny-secp256k1');
 
 const signPaymentRequest = require('./../../offchain/sign_payment_request');
 
@@ -23,6 +24,18 @@ const policy = key => ({
   min_htlc_mtokens: '1000',
   public_key: key,
 });
+
+const nonce = Buffer.alloc(32, 3).toString('hex');
+const virtualKey = Buffer.alloc(32, 5);
+
+// A virtual channel request has a payment nonce and no blinded paths
+const virtual = {
+  is_virtual: true,
+  paths: undefined,
+  payment: nonce,
+  virtual_fee_rate: 1000,
+  virtual_private_key: virtualKey.toString('hex'),
+};
 
 // Dave receives through Carol, with Bob as the introduction node
 const path = paymentPathFromChannels({
@@ -92,6 +105,16 @@ const tests = [
     description: 'A blinded path must fit within a payment request field',
     error: [400, 'BlindedPathTooLongToEncodeInPaymentRequest'],
   },
+  {
+    args: makeArgs({...virtual, virtual_private_key: undefined}),
+    description: 'A virtual channel requires a virtual node key',
+    error: [400, 'ExpectedVirtualKeyToSignPaymentRequest'],
+  },
+  {
+    args: makeArgs({...virtual, virtual_private_key: '00'}),
+    description: 'A virtual node key must be a valid private key',
+    error: [400, 'ExpectedValidVirtualKeyToSignPaymentRequest'],
+  },
 ];
 
 tests.forEach(({args, description, error}) => {
@@ -136,6 +159,32 @@ test('A blinded paths request is signed with an ephemeral key', async () => {
     min_htlc_mtokens: path.min_htlc_mtokens,
   }],
   'Got expected blinded path');
+
+  return;
+});
+
+// A virtual channel request is to a virtual node behind the real node
+test('A virtual channel request is signed with the virtual key', async () => {
+  const {request} = await signPaymentRequest(makeArgs(virtual));
+
+  const parsed = parsePaymentRequest({request});
+
+  const key = Buffer.from(pointFromScalar(virtualKey, true)).toString('hex');
+
+  equal(parsed.destination, key, 'Destination is the virtual node');
+  equal(parsed.payment, nonce, 'Got payment nonce');
+
+  deepEqual(parsed.routes, [[
+    {public_key: dave},
+    {
+      base_fee_mtokens: '0',
+      channel: '805x805x805',
+      cltv_delta: 18,
+      fee_rate: 1000,
+      public_key: key,
+    },
+  ]],
+  'The virtual channel is a hop hint from the node');
 
   return;
 });
