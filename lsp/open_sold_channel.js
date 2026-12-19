@@ -229,9 +229,12 @@ module.exports = (args, cbk) => {
           return cbk();
         }
 
+        // A settled payment can show as confirming for a moment
+        const received = getUpdated.received + getUpdated.confirming;
+
         args.logger.info({
           order_complete: args.order_id,
-          received_funds: getUpdated.received,
+          received_funds: received,
         });
 
         return cbk();

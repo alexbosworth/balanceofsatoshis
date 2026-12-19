@@ -11,6 +11,7 @@ const {createSharedAddress} = require('goldengate');
 const {createSwapIn} = require('goldengate');
 const {getChainFeeRate} = require('ln-service');
 const {getHeight} = require('ln-service');
+const {getIdentity} = require('ln-service');
 const {getInvoice} = require('ln-service');
 const {getNetwork} = require('ln-sync');
 const {getPublicKey} = require('ln-service');
@@ -43,6 +44,7 @@ const {sharedAddressKeyFamily} = require('./constants');
 const signDepositRefunds = require('./sign_deposit_refunds');
 const signHtlcRefunds = require('./sign_htlc_refunds');
 const subscribeToSwapIn = require('./subscribe_to_swap_in');
+const {swapInChangeKeyFamily} = require('./constants');
 const {swapInCosignQuietMs} = require('./constants');
 const {swapInDepositConfs} = require('./constants');
 const {swapInKeepRunningNote} = require('./constants');
@@ -142,6 +144,16 @@ module.exports = (args, cbk) => {
 
       // Get the current chain height
       getHeight: ['validate', ({}, cbk) => getHeight({lnd: args.lnd}, cbk)],
+
+      // Get the node public key to quote a swap paid in through a peer
+      getIdentity: ['validate', ({}, cbk) => {
+        // Exit early when the swap is not paid in through a peer
+        if (!args.in_through) {
+          return cbk();
+        }
+
+        return getIdentity({lnd: args.lnd}, cbk);
+      }],
 
       // Get the network this swap takes place on
       getNetwork: ['validate', ({}, cbk) => getNetwork({lnd: args.lnd}, cbk)],
@@ -891,9 +903,10 @@ module.exports = (args, cbk) => {
       // Get the quote for swapping in the deposits
       getQuote: [
         'findDeposits',
+        'getIdentity',
         'getService',
         'showDepositRefunds',
-        ({findDeposits, getService}, cbk) =>
+        ({findDeposits, getIdentity, getService}, cbk) =>
       {
         // Exit early when refunding
         if (!!args.refund_address) {
@@ -901,6 +914,9 @@ module.exports = (args, cbk) => {
         }
 
         return getSwapInQuote({
+          // The service quotes the route of a swap paid in through a peer
+          destination: !getIdentity ? undefined : getIdentity.public_key,
+          in_through: args.in_through,
           metadata: getService.metadata,
           service: getService.service,
           tokens: sumOf(findDeposits.utxos.map(n => n.tokens)),
@@ -961,17 +977,21 @@ module.exports = (args, cbk) => {
 
       // Create the swap
       createSwap: [
+        'createAddress',
         'createInvoice',
         'findDeposits',
         'getHtlcKey',
+        'getKey',
         'getQuote',
         'getService',
         'showDepositRefunds',
         'subscribe',
         ({
+          createAddress,
           createInvoice,
           findDeposits,
           getHtlcKey,
+          getKey,
           getQuote,
           getService,
         },
@@ -983,14 +1003,21 @@ module.exports = (args, cbk) => {
         }
 
         return createSwapIn({
+          expiry: createAddress.expiry,
           fee: getQuote.fee,
           in_through: args.in_through,
+          key_family: sharedAddressKeyFamily,
+          key_index: getKey.index,
+          lnd: args.lnd,
           max_timeout_height: findDeposits.height + swapInMaxTimeoutBlocks,
           metadata: getService.metadata,
+          // The whole deposit is swapped, so no change key is derived
+          new_key_family: swapInChangeKeyFamily,
           payment_timeout_seconds: swapInPaymentTimeoutSeconds,
           public_key: getHtlcKey.public_key,
           request: createInvoice.request,
           service: getService.service,
+          service_public_key: createAddress.service_public_key,
           utxos: findDeposits.utxos,
         },
         cbk);

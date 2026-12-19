@@ -125,14 +125,25 @@ test('Stream a payment to a lnurl service in several payments', async () => {
     // Everything but a remainder below the minimum payment should be paid
     equal(tokens - totalPaid < minStreamPayment, true, 'Paid nearly all');
 
+    const paidMtokens = BigInt(totalPaid * 1e3).toString();
+
     // Bob should have received everything that was paid
-    const {invoices} = await getInvoices({lnd: bob.lnd});
+    const received = await asyncRetry({interval, times}, async () => {
+      const {invoices} = await getInvoices({lnd: bob.lnd});
 
-    const received = sumOf(
-      invoices.filter(n => !!n.is_confirmed).map(n => n.received_mtokens)
-    );
+      const total = sumOf(
+        invoices.filter(n => !!n.is_confirmed).map(n => n.received_mtokens)
+      );
 
-    equal(received.toString(), BigInt(totalPaid * 1e3).toString(), 'Received');
+      // LND can show the last invoice as confirming for a moment
+      if (total.toString() !== paidMtokens) {
+        throw new Error('WaitingForInvoicesConfirmation');
+      }
+
+      return total;
+    });
+
+    equal(received.toString(), paidMtokens, 'Received');
   } finally {
     await kill({});
   }

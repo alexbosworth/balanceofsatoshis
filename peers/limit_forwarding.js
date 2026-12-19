@@ -146,7 +146,10 @@ module.exports = (args, cbk) => {
         });
 
         sub.on('rejected', async rejected => {
-          const forward = `${rejected.in_channel} → ${rejected.out_channel}`;
+          // Forwards can ask for the next peer instead of a channel
+          const outbound = rejected.out_channel || rejected.out_public_key;
+
+          const forward = `${rejected.in_channel} → ${outbound}`;
 
           const rejection = `${rejected.reject_reason} ${forward}`;
 

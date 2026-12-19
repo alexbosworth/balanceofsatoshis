@@ -244,9 +244,18 @@ test(`Swap in through a shared address`, async () => {
       // The swap paid Alice the deposit less the service fee
       const {fee} = quoteSwapIn({tokens, utxos_count: depositsCount});
 
-      const {invoices} = await getInvoices({lnd: alice.lnd});
+      // LND can show the invoice as confirming for a moment after the swap
+      const paid = await asyncRetry({interval, times}, async () => {
+        const {invoices} = await getInvoices({lnd: alice.lnd});
 
-      const paid = invoices.filter(n => !!n.is_confirmed).map(n => n.received);
+        const confirmed = invoices.filter(n => !!n.is_confirmed);
+
+        if (!confirmed.find(n => n.received === tokens - fee)) {
+          throw new Error('WaitingForSwapInvoiceConfirmation');
+        }
+
+        return confirmed.map(n => n.received);
+      });
 
       ok(paid.includes(tokens - fee), 'Swap in is paid');
       ok(!!messages.find(n => !!n.swap_funds_received), 'Funds reported');
@@ -321,10 +330,19 @@ test(`Swap in through a shared address`, async () => {
 
       ok(!!againMessages.find(n => !!n.swap_successful), 'Swapped in again');
 
-      const paidAgain = await getInvoices({lnd: alice.lnd});
+      // LND can show the invoice as confirming for a moment after the swap
+      const paidSwaps = await asyncRetry({interval, times}, async () => {
+        const {invoices} = await getInvoices({lnd: alice.lnd});
 
-      const paidSwaps = paidAgain.invoices.filter(invoice => {
-        return !!invoice.is_confirmed && invoice.received === tokens - fee;
+        const swaps = invoices.filter(invoice => {
+          return !!invoice.is_confirmed && invoice.received === tokens - fee;
+        });
+
+        if (swaps.length < swapsCount) {
+          throw new Error('WaitingForSwapInvoicesConfirmation');
+        }
+
+        return swaps;
       });
 
       equal(paidSwaps.length, swapsCount, 'Both swaps in are paid');

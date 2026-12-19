@@ -17,12 +17,12 @@
   "dependencies": {
     "@alexbosworth/blockchain": "6.0.0",
     "@alexbosworth/caporal": "2.0.0",
-    "@alexbosworth/fiat": "4.0.1",
+    "@alexbosworth/fiat": "4.1.0",
     "@alexbosworth/formulas": "1.5.0",
     "@alexbosworth/html2unicode": "1.1.5",
     "asciichart": "1.5.25",
     "async": "3.2.6",
-    "asyncjs-util": "1.2.12",
+    "asyncjs-util": "1.2.14",
     "bech32": "2.0.0",
     "bip66": "2.0.0",
     "bolt01": "4.0.1",
@@ -30,22 +30,22 @@
     "bolt07": "2.0.0",
     "colorette": "2.0.20",
     "csv-parse": "7.0.3",
-    "goldengate": "18.0.0",
+    "goldengate": "19.0.0",
     "grammy": "1.48.0",
     "import-lazy": "4.0.0",
     "ini": "7.0.0",
     "inquirer": "16.0.1",
-    "ln-accounting": "11.0.1",
-    "ln-service": "62.0.0",
-    "ln-sync": "9.1.0",
-    "ln-telegram": "9.0.1",
+    "ln-accounting": "11.0.2",
+    "ln-service": "63.0.1",
+    "ln-sync": "10.0.0",
+    "ln-telegram": "10.0.0",
     "moment": "2.31.0",
-    "paid-services": "12.3.0",
-    "probing": "7.2.0",
+    "paid-services": "12.3.1",
+    "probing": "7.2.1",
     "qrcode-terminal": "0.12.0",
     "sanitize-filename": "1.6.5",
     "socks-proxy-agent": "10.1.0",
-    "table": "6.10.2",
+    "table": "6.10.4",
     "tiny-secp256k1": "2.2.5",
     "window-size": "1.1.1"
   },
@@ -53,11 +53,11 @@
   "devDependencies": {
     "@grpc/grpc-js": "1.14.7",
     "@grpc/proto-loader": "0.8.1",
-    "invoices": "6.4.0",
-    "ln-docker-daemons": "9.2.1",
+    "invoices": "6.4.1",
+    "ln-docker-daemons": "9.4.1",
     "macaroon": "3.0.4",
     "p2tr": "5.1.0",
-    "psbt": "9.1.0"
+    "psbt": "9.1.1"
   },
   "engines": {
     "node": ">=22.22.2"
@@ -109,5 +109,5 @@
     "reinstall-dependencies": "rm -rf node_modules package-lock.json && npm i",
     "test": "node --experimental-test-coverage --test test/arrays/*.js test/balances/*.js test/chain/*.js test/commands/*.js test/display/*.js test/encryption/*.js test/lnd/*.js test/lnurl/*.js test/lsp/*.js test/network/*.js test/nodes/*.js test/offchain/*.js test/peers/*.js test/responses/*.js test/routing/*.js test/services/*.js test/swaps/*.js test/tags/*.js test/telegram/*.js test/wallets/*.js"
   },
-  "version": "27.0.0"
+  "version": "27.0.1"
 }

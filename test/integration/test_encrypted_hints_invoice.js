@@ -178,7 +178,16 @@ test(`Probe and pay to an encrypted hints invoice`, async () => {
     equal(!!paid.preimage, true, 'The payment preimage was received');
     deepEqual(paid.success.slice(1), blindedHops, 'Paid through blinded hops');
 
-    const settled = await getInvoice({id: details.id, lnd: dave.lnd});
+    // LND can show the invoice as confirming for a moment after the payment
+    const settled = await asyncRetry({interval, times}, async () => {
+      const invoice = await getInvoice({id: details.id, lnd: dave.lnd});
+
+      if (!invoice.is_confirmed) {
+        throw new Error('WaitingForInvoiceConfirmation');
+      }
+
+      return invoice;
+    });
 
     equal(settled.is_confirmed, true, 'Dave received the payment');
     equal(settled.received, tokens, 'Dave received the invoice amount');

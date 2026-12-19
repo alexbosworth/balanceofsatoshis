@@ -40,6 +40,7 @@
   "sharedAddressKeyFamily": 42060,
   "signedClaimsConfTarget": 6,
   "slowDelayMinutes": 30,
+  "swapInChangeKeyFamily": 42061,
   "swapInCosignQuietMs": 30000,
   "swapInDepositConfs": 3,
   "swapInEventsMinAliveMs": 60000,

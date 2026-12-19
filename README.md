@@ -7,6 +7,7 @@ Commands for working with LND balances.
 
 Supported LND versions:
 
+- v0.22.0-beta
 - v0.21.0-beta to v0.21.8-beta
 - v0.20.0-beta to v0.20.8-beta
 

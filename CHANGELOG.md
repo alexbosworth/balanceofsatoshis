@@ -1,5 +1,9 @@
 # Versions
 
+## 27.0.1
+
+- Add support for LND 0.22.0
+
 ## 27.0.0
 
 - `chart-fees-earned`: Add `--by-rate` to show forwards by the fee rate paid

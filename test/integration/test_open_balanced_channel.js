@@ -178,6 +178,11 @@ test(`Open balanced channel`, async () => {
             throw new Error('WaitingForProposal');
           }
 
+          // LND can show a paid proposal as confirming for a moment
+          if (!invoices.some(n => !!n.is_confirmed)) {
+            throw new Error('WaitingForProposalConfirmation');
+          }
+
           return;
         });
       },

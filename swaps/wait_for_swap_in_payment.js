@@ -1,4 +1,5 @@
 const asyncAuto = require('async/auto');
+const asyncRetry = require('async/retry');
 const {cancelHodlInvoice} = require('ln-service');
 const {deferSwapInCoopSettlement} = require('goldengate');
 const {getInvoice} = require('ln-service');
@@ -9,8 +10,11 @@ const {subscribeToInvoice} = require('ln-service');
 const depositsNote = 'Swap in again with --recovery or refund after expiry';
 const isHash = n => !!n && /^[0-9A-F]{64}$/i.test(n);
 const {isInteger} = Number;
+const isSettling = err => !!err && err[1] === 'SwapInvoiceIsStillSettling';
 const msPerSecond = 1000;
 const msUntil = epochMs => Math.max(epochMs - Date.now(), Number());
+const settleCheckIntervalMs = 1000;
+const settleCheckTimes = 60;
 
 /** Wait for the swap service to pay for a swap in
 
@@ -214,7 +218,26 @@ module.exports = (args, cbk) => {
           return cbk();
         }
 
-        return getInvoice({id: args.id, lnd: args.lnd}, cbk);
+        // A paid invoice can show as confirming for a moment before settling
+        return asyncRetry({
+          errorFilter: isSettling,
+          interval: settleCheckIntervalMs,
+          times: settleCheckTimes,
+        },
+        cbk => {
+          return getInvoice({id: args.id, lnd: args.lnd}, (err, res) => {
+            if (!!err) {
+              return cbk(err);
+            }
+
+            if (!!res.is_confirming) {
+              return cbk([503, 'SwapInvoiceIsStillSettling']);
+            }
+
+            return cbk(null, res);
+          });
+        },
+        cbk);
       }],
 
       // The payment received for the swap

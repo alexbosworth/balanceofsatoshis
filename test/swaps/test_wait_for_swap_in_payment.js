@@ -41,6 +41,13 @@ const makeInvoice = ({tokens}) => ({
   value_msat: '1000000',
 });
 
+// An invoice that is paid, with its secret released, but not settled yet
+const makeSettling = () => ({
+  ...makeInvoice({}),
+  preimage_released: true,
+  state: 'ACCEPTED',
+});
+
 // A stream that emits data on the next turn of the event loop
 const makeStream = items => {
   const stream = new EventEmitter();
@@ -53,14 +60,18 @@ const makeStream = items => {
 };
 
 // LND at a chain height that sends invoice updates and cancels invoices
-const makeLnd = ({cancel, height, invoices, lookup}) => {
+const makeLnd = ({cancel, height, invoices, lookup, lookups}) => {
   const lnd = {canceled: 0};
 
   const block = {hash: Buffer.alloc(32), height: height || timeout - 1};
+  const earlier = lookups || [];
 
   lnd.chain = {registerBlockEpochNtfn: () => makeStream([block])};
 
-  lnd.default = {lookupInvoice: ({}, cbk) => cbk(null, lookup)};
+  // Lookups return the earlier invoices first, then the invoice as it is
+  lnd.default = {
+    lookupInvoice: ({}, cbk) => cbk(null, earlier.shift() || lookup),
+  };
 
   lnd.invoices = {
     cancelInvoice: ({}, cbk) => {
@@ -271,6 +282,19 @@ const tests = [
       notifications: {accepted: [], rejected: [id], sweeps: []},
     }),
     description: 'A swap paid while giving up on it is paid',
+    expected: makeExpected({canceled: 1}),
+  },
+  {
+    args: makeArgs({
+      node: {
+        cancel: 'err',
+        invoices: [],
+        lookup: makeInvoice({tokens: received}),
+        lookups: [makeSettling()],
+      },
+      notifications: {accepted: [], rejected: [id], sweeps: []},
+    }),
+    description: 'A swap settling while giving up on it is paid',
     expected: makeExpected({canceled: 1}),
   },
   {
