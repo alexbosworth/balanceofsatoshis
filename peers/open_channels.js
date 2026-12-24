@@ -43,6 +43,7 @@ const description = 'bos open';
 const detectNetworks = ['btc', 'btctestnet'];
 const encodeVersion = version => 80 + version;
 const featureAnchors = 'anchor_zero_fee_htlc_tx';
+const featureShutdown = 'upfront_close_script';
 const flatten = arr => [].concat(...arr);
 const format = 'p2wpkh';
 const hexAsBuffer = hex => Buffer.from(hex, 'hex');
@@ -404,8 +405,10 @@ module.exports = (args, cbk) => {
 
       // Get connected peers again to look for features
       getConnected: ['connect', 'getLnds', ({getLnds}, cbk) => {
-        // Exit early when allowing non-anchor support
-        if (!!args.skip_anchors_check) {
+        const hasCloseAddresses = !!args.cooperative_close_addresses.length;
+
+        // Exit early when there are no peer features to check
+        if (!!args.skip_anchors_check && !hasCloseAddresses) {
           return cbk();
         }
 
@@ -450,9 +453,43 @@ module.exports = (args, cbk) => {
         return cbk();
       }],
 
+      // Check that peers support committing to a cooperative close address
+      checkCloseAddressSupport: [
+        'getConnected',
+        'opens',
+        ({getConnected, opens}, cbk) =>
+      {
+        const channelOpens = flatten(opens.map(n => n.channels));
+
+        // Only opens that set a close address need upfront shutdown support
+        const closing = channelOpens.filter(n => n.cooperative_close_address);
+
+        // Exit early when there are no close addresses
+        if (!closing.length) {
+          return cbk();
+        }
+
+        const ids = closing.map(n => n.partner_public_key);
+        const peers = flatten(getConnected.map(n => n.peers));
+
+        // Only consider peers that are being opened to with a close address
+        const noShutdown = peers
+          .filter(n => ids.includes(n.public_key))
+          .filter(n => !n.features.some(n => n.type === featureShutdown))
+          .map(n => n.public_key);
+
+        // One of the peers fails to signal support for upfront shutdown
+        if (!!noShutdown.length) {
+          return cbk([400, 'UpfrontShutdownFeatureNotFound', {noShutdown}]);
+        }
+
+        return cbk();
+      }],
+
       // Check all nodes that they will allow an inbound channel
       checkAcceptance: [
         'checkAnchorSupport',
+        'checkCloseAddressSupport',
         'connect',
         'getLnds',
         'opens',

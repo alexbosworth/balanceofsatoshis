@@ -1,5 +1,10 @@
 # Versions
 
+## 27.0.2
+
+- `open`: Add check for peer upfront shutdown support when a
+    `--coop-close-address` is specified
+
 ## 27.0.1
 
 - Add support for LND 0.22.0
